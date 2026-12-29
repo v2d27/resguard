@@ -1,0 +1,91 @@
+import { ComboBox, LineEdit } from "std-widgets.slint";
+import { Theme, Body, Hint, Strong, Line, Section, Action, Toggle } from "theme.slint";
+import { Api, Live } from "api.slint";
+import { Page, SlideRow, SwitchRow, NumberRow } from "widgets.slint";
+
+component Labelled inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> help;
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1; alignment: center; spacing: 2px;
+        Body { text: root.label; font-weight: 500; }
+        if root.help != "": Hint { text: root.help; }
+    }
+    VerticalLayout { alignment: center; @children }
+}
+
+export component EventsList inherits Section {
+    property <bool> sure;
+    if Live.events.length == 0: Hint { text: @tr("Nothing has happened yet."); }
+    for e in Live.events: VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 14px;
+            Hint { text: e.time; width: 120px; wrap: no-wrap; }
+            Hint { text: e.kind; width: 80px; color: e.level > 0 ? Theme.level(e.level) : Theme.soft; font-weight: e.level > 0 ? 600 : 400; }
+            Hint { text: e.text; color: Theme.text; horizontal-stretch: 1; }
+        }
+        Line { }
+    }
+    if Live.events.length > 0: HorizontalLayout {
+        alignment: start;
+        Action {
+            text: root.sure ? @tr("Really clear?") : @tr("Clear the history"); danger: root.sure;
+            clicked => { if (root.sure) { root.sure = false; Api.events-clear(); } else { root.sure = true; } }
+        }
+    }
+}
+
+export component ActionsPage inherits Page {
+    property <int> remove: -1;
+    heading: @tr("Automatic actions");
+    intro: @tr("Resguard can end or pause a process by itself when usage stays too high. Unsaved work in it is lost. Everything is off until you switch it on.");
+    for r[i] in Live.rules: Section {
+        Line { }
+        SwitchRow { label: r.title; help: r.now; checked: r.enabled; toggled(v) => { Api.action-enable(i, v); } }
+        Labelled {
+            label: @tr("Watch");
+            ComboBox {
+                width: 300px;
+                model: [@tr("Memory of the computer"), @tr("Processor of the computer"), @tr("Swap of the computer"), @tr("Memory of one process"), @tr("Processor use of one process")];
+                current-index: r.when; selected => { Api.action-set(i, "when", self.current-index); }
+            }
+        }
+        SlideRow {
+            label: @tr("Over"); help: @tr("Share of the whole computer"); minimum: 10; step: 1; value: r.percent;
+            describe(v) => { round(v) + "%" } commit(v) => { Api.action-set(i, "percent", v); v }
+        }
+        NumberRow { label: @tr("For at least"); help: @tr("Short peaks are ignored."); unit: @tr("seconds"); minimum: 5; maximum: 86400; value: r.for-secs; edited(v) => { Api.action-set(i, "for", v); } }
+        Labelled {
+            label: @tr("Then");
+            ComboBox {
+                width: 300px;
+                model: [@tr("End the process"), @tr("End it, force it if needed"), @tr("Pause it"), @tr("Only tell me")];
+                current-index: r.what; selected => { Api.action-set(i, "what", self.current-index); }
+            }
+        }
+        Labelled {
+            label: @tr("Only these programs"); help: @tr("Names with commas between them, * for any text. Empty: the one that uses the most.");
+            LineEdit { width: 300px; placeholder-text: @tr("For example: node, python*"); text: r.programs; edited(t) => { Api.action-programs(i, t); } }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Action {
+                quiet: true; danger: root.remove == i; text: root.remove == i ? @tr("Really remove?") : @tr("Remove this action");
+                clicked => { if (root.remove == i) { root.remove = -1; Api.action-remove(i); } else { root.remove = i; } }
+            }
+        }
+    }
+    HorizontalLayout { alignment: start; Action { text: @tr("Add an action"); clicked => { root.remove = -1; Api.action-add(); } } }
+    Section {
+        heading: @tr("Safety");
+        Labelled {
+            label: @tr("Never touch these programs"); help: @tr("The desktop and Resguard itself are always safe.");
+            LineEdit { width: 300px; placeholder-text: @tr("For example: code, postgres*"); text: Live.never; edited(t) => { Api.action-never(t); } }
+        }
+        NumberRow { label: @tr("Countdown"); help: @tr("Time to press \"Keep it running\". 0 acts at once."); unit: @tr("seconds"); minimum: 0; maximum: 300; value: Live.countdown; edited(v) => { Api.option("countdown", v); } }
+        NumberRow { label: @tr("Rest between two actions"); help: @tr("So that the first one can take effect."); unit: @tr("seconds"); minimum: 5; maximum: 3600; value: Live.rest; edited(v) => { Api.option("rest", v); } }
+    }
+    Hint { text: @tr("What was done is listed under Warnings > History."); }
+}

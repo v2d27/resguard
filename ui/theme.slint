@@ -22,6 +22,11 @@ export global Theme {
     out property <color> warn: dark ? #f0a83a : #9a5200;
     out property <color> critical: dark ? #ff7b72 : #b3261e;
 
+    // Lines of charts that show several values. Checked for contrast and colour blindness on both backgrounds,
+    // and none of them looks like a warning.
+    public pure function series(i: int) -> color {
+        i == 0 ? #3987e5 : i == 1 ? #199e70 : #9085e9
+    }
     public pure function level(l: int) -> color {
         l == 2 ? critical : l == 1 ? warn : trend
     }
@@ -184,4 +189,36 @@ export component Tabs inherits Rectangle {
             accessible-action-default => { root.chosen(i); }
         }
     }
+}
+
+export component Check inherits Rectangle {
+    // 0 no, 1 a part, 2 yes
+    in property <int> state;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    width: 20px; height: 20px;
+    opacity: root.enabled ? 1 : 0.35;
+    accessible-role: checkbox;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-enabled: root.enabled;
+    accessible-checked: root.state == 2;
+    accessible-action-default => { if (root.enabled) { root.toggled(root.state != 2); } }
+    Rectangle {
+        width: 18px; height: 18px; border-radius: 3px;
+        background: root.state > 0 ? Theme.accent : press.has-hover ? Theme.hover : transparent;
+        border-width: root.state > 0 ? 0px : 1px; border-color: Theme.soft;
+        if root.state == 2: Image { width: 14px; height: 14px; source: @image-url("icons/check.svg"); colorize: Theme.on-accent; }
+        if root.state == 1: Rectangle { width: 10px; height: 2px; background: Theme.on-accent; }
+    }
+    press := Press { enabled: root.enabled; clicked => { root.toggled(root.state != 2); } }
+}
+
+// Back to the list a page came from.
+export component Back inherits HorizontalLayout {
+    in property <string> text;
+    callback clicked;
+    alignment: start;
+    Action { text: "‹  " + root.text; quiet: true; clicked => { root.clicked(); } }
 }

@@ -2,16 +2,24 @@
 
 mod alerts;
 mod app;
+mod auto;
 mod config;
+mod events;
+mod finder;
+mod hardware;
+mod history;
 mod i18n;
 mod icons;
 mod limits;
+mod logs;
 mod processes;
 mod sample;
+mod services;
 mod system;
 mod tray;
 mod units;
 mod update;
+mod vitals;
 
 slint::include_modules!();
 
@@ -26,7 +34,8 @@ pub const VERSION: &str = env!("RESGUARD_VERSION");
 const HELP: &str = "Resguard - resource monitor and limiter for the Ubuntu taskbar
 
   resguard                 start in the taskbar (or open the window when it runs already)
-  resguard open [0-6]      open the window on a page (6 = processes)
+  resguard open [0-10]     open the window on a page (6 = processes, 7 = performance,
+                           8 = services, 9 = logs, 10 = automatic actions)
   resguard toggle          switch between percentage and used / maximum
   resguard status          print the taskbar text
   resguard test-warning    show a test warning

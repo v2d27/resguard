@@ -1,0 +1,627 @@
+//! Details of processor, memory, disks and network for the Performance page.
+
+use crate::units::run;
+use crate::vitals::{self, CpuTimes, DiskCounters, NetCounters, meminfo};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::{read_dir, read_to_string};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+fn text(path: impl AsRef<Path>) -> String {
+    read_to_string(path).unwrap_or_default().trim().to_string()
+}
+
+fn number(path: impl AsRef<Path>) -> Option<f64> {
+    text(path).parse().ok()
+}
+
+/// Share of the last 10 seconds in which something had to wait.
+fn pressure(what: &str) -> f64 {
+    text(format!("/proc/pressure/{what}"))
+        .lines()
+        .find_map(|l| l.strip_prefix("some avg10=")?.split(' ').next()?.parse().ok())
+        .unwrap_or(0.0)
+}
+
+fn counter(text: &str, key: &str) -> u64 {
+    text.lines()
+        .find_map(|l| l.strip_prefix(key)?.strip_prefix(' '))
+        .and_then(|v| v.split(' ').next()?.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+/// Temperatures and fans: chip, label, value.
+pub fn sensors() -> (Vec<(String, String, f64)>, Vec<(String, f64)>) {
+    let (mut heat, mut fans) = (vec![], vec![]);
+    for d in read_dir("/sys/class/hwmon").into_iter().flatten().flatten().map(|e| e.path()) {
+        let chip = text(d.join("name"));
+        for f in read_dir(&d).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()) {
+            let Some(base) = f.strip_suffix("_input") else { continue };
+            let Some(v) = number(d.join(&f)) else { continue };
+            let label = text(d.join(format!("{base}_label")));
+            if base.starts_with("temp") {
+                heat.push((chip.clone(), label, v / 1000.0));
+            } else if base.starts_with("fan") {
+                fans.push((if label.is_empty() { chip.clone() } else { label }, v));
+            }
+        }
+    }
+    (heat, fans)
+}
+
+fn cpu_temperature() -> Option<f64> {
+    let (heat, _) = sensors();
+    let chips = ["coretemp", "k10temp", "zenpower", "cpu_thermal"];
+    heat.iter().filter(|(c, ..)| chips.contains(&c.as_str())).map(|(.., v)| *v).max_by(f64::total_cmp)
+}
+
+pub fn uptime() -> f64 {
+    text("/proc/uptime").split(' ').next().and_then(|t| t.parse().ok()).unwrap_or(0.0)
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Computer {
+    pub name: String,
+    pub system: String,
+    pub kernel: String,
+    pub processor: String,
+    pub cores: usize,
+    pub threads: usize,
+    pub model: String,
+}
+
+pub fn computer() -> Computer {
+    let cpu = text("/proc/cpuinfo");
+    let field = |k: &str| cpu.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_once(": ")).map(|(_, v)| v.trim().to_string());
+    let threads = cpu.lines().filter(|l| l.starts_with("processor")).count();
+    let release = text("/etc/os-release");
+    let dmi = |f: &str| text(format!("/sys/class/dmi/id/{f}"));
+    let cores: HashSet<(String, String)> = read_dir("/sys/devices/system/cpu")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path().join("topology"))
+        .filter(|p| p.exists())
+        .map(|p| (text(p.join("physical_package_id")), text(p.join("core_id"))))
+        .collect();
+    Computer {
+        name: text("/proc/sys/kernel/hostname"),
+        system: release.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")).unwrap_or("Linux").trim_matches('"').into(),
+        kernel: text("/proc/sys/kernel/osrelease"),
+        processor: field("model name").unwrap_or_default().replace("(R)", "").replace("(TM)", ""),
+        cores: cores.len().max(1),
+        threads,
+        model: format!("{} {}", dmi("sys_vendor"), dmi("product_name")).trim().into(),
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Cpu {
+    /// Use of every core in percent.
+    pub cores: Vec<f32>,
+    /// Time that a virtual machine lost to its host, in percent.
+    pub stolen: f32,
+    pub load: [f64; 3],
+    pub mhz: f64,
+    pub mhz_max: f64,
+    pub temperature: Option<f64>,
+    /// How often the processor slowed itself down because of heat.
+    pub throttled: u64,
+    pub switches: f64,
+    pub interrupts: f64,
+    pub waiting: f64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Memory {
+    pub total: u64,
+    pub available: u64,
+    pub free: u64,
+    pub cached: u64,
+    pub buffers: u64,
+    pub shared: u64,
+    pub swap_total: u64,
+    pub swap_free: u64,
+    /// Bytes per second.
+    pub swap_in: f64,
+    pub swap_out: f64,
+    pub faults: f64,
+    pub disk_faults: f64,
+    pub killed: u64,
+    pub waiting: f64,
+}
+
+struct Before {
+    at: Instant,
+    cores: Vec<CpuTimes>,
+    stat: String,
+    vmstat: String,
+    disks: HashMap<String, DiskCounters>,
+}
+
+/// Remembers the last look, because the kernel only counts up.
+#[derive(Default)]
+pub struct Details {
+    before: Option<Before>,
+    secs: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DiskSpeed {
+    pub read: f64,
+    pub write: f64,
+    pub reads: f64,
+    pub writes: f64,
+    /// Average time of one request.
+    pub latency_ms: f64,
+    pub busy: f64,
+}
+
+pub fn disk_speed(a: &DiskCounters, b: &DiskCounters, secs: f64) -> DiskSpeed {
+    let per = |a: u64, b: u64| b.saturating_sub(a) as f64 / secs.max(0.05);
+    let requests = b.reads.saturating_sub(a.reads) + b.writes.saturating_sub(a.writes);
+    DiskSpeed {
+        read: per(a.read_bytes, b.read_bytes),
+        write: per(a.written_bytes, b.written_bytes),
+        reads: per(a.reads, b.reads),
+        writes: per(a.writes, b.writes),
+        latency_ms: if requests > 0 { b.request_ms.saturating_sub(a.request_ms) as f64 / requests as f64 } else { 0.0 },
+        busy: (per(a.busy_ms, b.busy_ms) / 10.0).min(100.0),
+    }
+}
+
+impl Details {
+    pub fn read(&mut self) -> (Cpu, Memory, HashMap<String, DiskSpeed>) {
+        let (stat, vmstat, info) = (text("/proc/stat"), text("/proc/vmstat"), text("/proc/meminfo"));
+        let now = Before {
+            at: Instant::now(),
+            cores: stat.lines().filter(|l| l.starts_with("cpu") && !l.starts_with("cpu ")).filter_map(vitals::cpu_times).collect(),
+            stat,
+            vmstat,
+            disks: vitals::disks(),
+        };
+        let load = text("/proc/loadavg");
+        let mut load = load.split(' ').filter_map(|v| v.parse().ok());
+        let every = |file: &str| -> Vec<f64> {
+            (0..now.cores.len()).filter_map(|i| number(format!("/sys/devices/system/cpu/cpu{i}/{file}"))).collect()
+        };
+        let speeds = every("cpufreq/scaling_cur_freq");
+        let mut cpu = Cpu {
+            cores: vec![0.0; now.cores.len()],
+            load: std::array::from_fn(|_| load.next().unwrap_or(0.0)),
+            mhz: speeds.iter().sum::<f64>() / speeds.len().max(1) as f64 / 1000.0,
+            mhz_max: number("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq").unwrap_or(0.0) / 1000.0,
+            temperature: cpu_temperature(),
+            throttled: every("thermal_throttle/core_throttle_count").iter().sum::<f64>() as u64,
+            waiting: pressure("cpu"),
+            ..Cpu::default()
+        };
+        let m = |k| meminfo(&info, k);
+        let mut memory = Memory {
+            total: m("MemTotal"),
+            available: m("MemAvailable"),
+            free: m("MemFree"),
+            cached: m("Cached") + m("SReclaimable"),
+            buffers: m("Buffers"),
+            shared: m("Shmem"),
+            swap_total: m("SwapTotal"),
+            swap_free: m("SwapFree"),
+            killed: counter(&now.vmstat, "oom_kill"),
+            waiting: pressure("memory"),
+            ..Memory::default()
+        };
+        let mut speed = HashMap::new();
+        if let Some(b) = &self.before {
+            self.secs = now.at.duration_since(b.at).as_secs_f64().max(0.05);
+            let shares: Vec<_> = b.cores.iter().zip(&now.cores).map(|(a, b)| vitals::cpu_shares(a, b)).collect();
+            cpu.cores = shares.iter().map(|s| (s[0] + s[1] + s[4]).min(100.0)).collect();
+            cpu.stolen = shares.iter().map(|s| s[4]).sum::<f32>() / shares.len().max(1) as f32;
+            let per = |a: &str, b: &str, k: &str| counter(b, k).saturating_sub(counter(a, k)) as f64 / self.secs;
+            cpu.switches = per(&b.stat, &now.stat, "ctxt");
+            cpu.interrupts = per(&b.stat, &now.stat, "intr");
+            const PAGE: f64 = 4096.0;
+            memory.swap_in = per(&b.vmstat, &now.vmstat, "pswpin") * PAGE;
+            memory.swap_out = per(&b.vmstat, &now.vmstat, "pswpout") * PAGE;
+            memory.faults = per(&b.vmstat, &now.vmstat, "pgfault");
+            memory.disk_faults = per(&b.vmstat, &now.vmstat, "pgmajfault");
+            speed = now.disks.iter().filter_map(|(n, d)| Some((n.clone(), disk_speed(b.disks.get(n)?, d, self.secs)))).collect();
+        }
+        self.before = Some(now);
+        (cpu, memory, speed)
+    }
+}
+
+// ---- disks ----
+
+#[derive(Clone, Debug, Default)]
+pub struct Drive {
+    pub device: String,
+    pub model: String,
+    pub serial: String,
+    pub size: u64,
+    /// `None`: the disk does not tell.
+    pub healthy: Option<bool>,
+    pub temperature: Option<f64>,
+    pub hours: Option<u64>,
+    pub spins: bool,
+}
+
+/// The disk service of Ubuntu knows model and health without a password.
+pub fn drives() -> Vec<Drive> {
+    let args = ["--json=short", "--timeout=5", "call", "org.freedesktop.UDisks2", "/org/freedesktop/UDisks2",
+        "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"];
+    let answer = run("busctl", &args).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let mut v = parse_drives(&answer);
+    if v.is_empty() {
+        v = vitals::disks().into_keys().map(|device| Drive {
+            size: number(format!("/sys/block/{device}/size")).unwrap_or(0.0) as u64 * 512,
+            model: text(format!("/sys/block/{device}/device/model")),
+            device,
+            ..Drive::default()
+        }).collect();
+    }
+    v.sort_by(|a, b| a.device.cmp(&b.device));
+    v
+}
+
+fn parse_drives(answer: &serde_json::Value) -> Vec<Drive> {
+    let Some(objects) = answer.pointer("/data/0").and_then(|o| o.as_object()) else { return vec![] };
+    let get = |o: &serde_json::Value, interface: &str, key: &str| {
+        o.get(format!("org.freedesktop.UDisks2.{interface}")).and_then(|i| i.get(key)).and_then(|v| v.get("data")).cloned()
+    };
+    objects
+        .iter()
+        .filter_map(|(_, o)| {
+            // A whole disk is a block device without a partition entry that belongs to a drive.
+            let drive = objects.get(get(o, "Block", "Drive")?.as_str()?)?;
+            if o.get("org.freedesktop.UDisks2.Partition").is_some() || get(drive, "Drive", "Optical")?.as_bool()? {
+                return None;
+            }
+            let bytes: Vec<u8> = get(o, "Block", "Device")?.as_array()?.iter().filter_map(|b| b.as_u64().map(|b| b as u8)).take_while(|b| *b != 0).collect();
+            let size = get(o, "Block", "Size")?.as_u64()?;
+            let string = |k: &str| get(drive, "Drive", k).and_then(|v| v.as_str().map(|s| s.trim().to_string())).unwrap_or_default();
+            let nvme = get(drive, "NVMe.Controller", "SmartCriticalWarning").and_then(|v| v.as_array().map(|a| a.is_empty()));
+            let updated = |i: &str| get(drive, i, "SmartUpdated").and_then(|v| v.as_u64()).is_some_and(|t| t > 0);
+            let ata = updated("Drive.Ata").then(|| get(drive, "Drive.Ata", "SmartFailing")?.as_bool().map(|f| !f)).flatten();
+            let kelvin = get(drive, "NVMe.Controller", "SmartTemperature").filter(|_| updated("NVMe.Controller"))
+                .or_else(|| get(drive, "Drive.Ata", "SmartTemperature").filter(|_| updated("Drive.Ata")))
+                .and_then(|v| v.as_f64()).filter(|k| *k > 0.0);
+            Some(Drive {
+                device: String::from_utf8_lossy(&bytes).trim_start_matches("/dev/").into(),
+                model: format!("{} {}", string("Vendor"), string("Model")).trim().into(),
+                serial: string("Serial"),
+                size,
+                healthy: nvme.filter(|_| updated("NVMe.Controller")).or(ata),
+                temperature: kelvin.map(|k| k - 273.15),
+                hours: get(drive, "NVMe.Controller", "SmartPowerOnHours").and_then(|v| v.as_u64())
+                    .or_else(|| get(drive, "Drive.Ata", "SmartPowerOnSeconds").and_then(|v| v.as_u64()).map(|s| s / 3600)).filter(|h| *h > 0),
+                spins: get(drive, "Drive", "RotationRate").and_then(|v| v.as_i64()).is_some_and(|r| r != 0),
+            })
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Volume {
+    pub path: String,
+    pub source: String,
+    pub kind: String,
+    pub used: f64,
+    pub size: f64,
+    pub percent: f64,
+    pub inodes: f64,
+    /// Only a problem when it was not mounted like this on purpose.
+    pub read_only: bool,
+}
+
+pub fn volumes() -> Vec<Volume> {
+    let mut seen = HashSet::new();
+    text("/proc/self/mounts")
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split(' ').collect();
+            let (source, path, kind, options) = (*f.first()?, *f.get(1)?, *f.get(2)?, *f.get(3)?);
+            if !source.starts_with("/dev/") && kind != "zfs" || kind == "squashfs" || !seen.insert(source.to_string()) {
+                return None;
+            }
+            let path = path.replace("\\040", " ");
+            let c = std::ffi::CString::new(path.as_str()).ok()?;
+            // SAFETY: `c` is a valid C string and `s` a valid, writable statvfs.
+            let s = unsafe {
+                let mut s: libc::statvfs = std::mem::zeroed();
+                (libc::statvfs(c.as_ptr(), &mut s) == 0).then_some(s)?
+            };
+            let unit = s.f_frsize as f64;
+            let used = s.f_blocks.saturating_sub(s.f_bfree) as f64 * unit;
+            let size = used + s.f_bavail as f64 * unit;
+            let share = |a: f64, b: f64| if b > 0.0 { a / b * 100.0 } else { 0.0 };
+            Some(Volume {
+                source: source.trim_start_matches("/dev/").into(),
+                kind: kind.into(),
+                used,
+                size,
+                percent: share(used, size),
+                inodes: share(s.f_files.saturating_sub(s.f_ffree) as f64, s.f_files as f64),
+                read_only: options.split(',').next() == Some("ro"),
+                path,
+            })
+        })
+        .collect()
+}
+
+/// RAID, LVM and ZFS, only what exists here: name, state, healthy.
+pub fn arrays() -> Vec<(String, String, bool)> {
+    let mut v = parse_raid(&text("/proc/mdstat"));
+    for d in read_dir("/sys/block").into_iter().flatten().flatten().map(|e| e.path().join("dm")) {
+        if text(d.join("uuid")).starts_with("LVM-") {
+            let stopped = text(d.join("suspended")) == "1";
+            v.push((format!("LVM {}", text(d.join("name")).replace("--", "-")), if stopped { "suspended" } else { "active" }.into(), !stopped));
+        }
+    }
+    for d in read_dir("/proc/spl/kstat/zfs").into_iter().flatten().flatten() {
+        let state = text(d.path().join("state"));
+        if !state.is_empty() {
+            v.push((format!("ZFS {}", d.file_name().to_string_lossy()), state.to_lowercase(), state == "ONLINE"));
+        }
+    }
+    v
+}
+
+fn parse_raid(mdstat: &str) -> Vec<(String, String, bool)> {
+    let mut v: Vec<(String, String, bool)> = vec![];
+    for l in mdstat.lines() {
+        if let Some((name, rest)) = l.split_once(" : ").filter(|(n, _)| n.starts_with("md")) {
+            let level = rest.split(' ').find(|w| w.starts_with("raid") || *w == "linear").unwrap_or("raid");
+            v.push((format!("RAID {name}"), format!("{level} {}", rest.split(' ').next().unwrap_or("")), !rest.contains("(F)")));
+        } else if let (Some(last), Some(s)) = (v.last_mut(), l.rsplit('[').next().filter(|s| s.ends_with(']') && s.starts_with(['U', '_']))) {
+            // [UU_]: a missing disk is an underscore.
+            last.2 &= !s.contains('_');
+        }
+    }
+    v
+}
+
+/// Removed files that a program of the user still holds: their space only comes back when it ends.
+pub fn deleted_but_open() -> Vec<(i32, String, u64)> {
+    let mut seen = HashSet::new();
+    let mut v = vec![];
+    for p in read_dir("/proc").into_iter().flatten().flatten() {
+        let Some(pid) = p.file_name().to_str().and_then(|n| n.parse().ok()) else { continue };
+        for f in read_dir(p.path().join("fd")).into_iter().flatten().flatten().map(|e| e.path()) {
+            let Ok(target) = std::fs::read_link(&f) else { continue };
+            let Some(name) = target.to_str().and_then(|t| t.strip_suffix(" (deleted)")) else { continue };
+            use std::os::unix::fs::MetadataExt;
+            let Ok(m) = std::fs::metadata(&f) else { continue };
+            let in_memory = ["/dev/shm", "/memfd:", "/dev/", "/proc"].iter().any(|s| name.starts_with(s));
+            if m.is_file() && !in_memory && m.blocks() * 512 >= 1 << 20 && seen.insert((m.dev(), m.ino())) {
+                v.push((pid, name.to_string(), m.blocks() * 512));
+            }
+        }
+    }
+    v.sort_by_key(|f| std::cmp::Reverse(f.2));
+    v
+}
+
+// ---- network ----
+
+#[derive(Clone, Debug, Default)]
+pub struct Interface {
+    pub name: String,
+    pub up: bool,
+    pub hardware: bool,
+    pub mac: String,
+    pub addresses: Vec<String>,
+    pub mbit: Option<f64>,
+    pub counters: NetCounters,
+}
+
+pub fn interfaces() -> Vec<Interface> {
+    let addresses = run("ip", &["-j", "addr"]).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).unwrap_or_default();
+    let of = |name: &str| -> Vec<String> {
+        let list = addresses.as_array().into_iter().flatten().find(|i| i["ifname"] == name);
+        let list = list.and_then(|i| i["addr_info"].as_array()).into_iter().flatten();
+        list.filter_map(|a| Some(format!("{}/{}", a["local"].as_str()?, a["prefixlen"]))).collect()
+    };
+    let mut v: Vec<Interface> = vitals::net()
+        .into_iter()
+        .filter(|(n, _)| n != "lo")
+        .map(|(name, counters)| {
+            let d = PathBuf::from("/sys/class/net").join(&name);
+            Interface {
+                up: text(d.join("carrier")) == "1",
+                hardware: vitals::is_hardware(&name),
+                mac: text(d.join("address")),
+                addresses: of(&name),
+                mbit: number(d.join("speed")).filter(|s| *s > 0.0),
+                counters,
+                name,
+            }
+        })
+        .collect();
+    v.sort_by(|a, b| (!a.hardware, !a.up, &a.name).cmp(&(!b.hardware, !b.up, &b.name)));
+    v
+}
+
+/// Every route as one line, the way out first.
+pub fn routes() -> Vec<(String, String)> {
+    let list = run("ip", &["-j", "route"]).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).unwrap_or_default();
+    let line = |r: &serde_json::Value| {
+        let s = |k: &str| r[k].as_str().unwrap_or("").to_string();
+        let way = [s("gateway"), s("dev")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join("  ");
+        (s("dst"), way)
+    };
+    list.as_array().into_iter().flatten().map(line).collect()
+}
+
+pub fn gateway() -> Option<String> {
+    let first = routes().into_iter().find(|(to, _)| to == "default")?.1;
+    first.split("  ").next().map(str::to_string)
+}
+
+pub fn dns() -> Vec<String> {
+    let files = ["/run/systemd/resolve/resolv.conf", "/etc/resolv.conf"];
+    let mut v: Vec<String> = files.iter().map(text).find(|t| !t.is_empty()).unwrap_or_default()
+        .lines().filter_map(|l| Some(l.strip_prefix("nameserver ")?.trim().to_string())).collect();
+    let mut seen = HashSet::new();
+    v.retain(|d| seen.insert(d.clone()));
+    v
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Socket {
+    pub tcp: bool,
+    pub local: String,
+    pub remote: String,
+    /// `LISTEN`, `ESTABLISHED` …
+    pub state: &'static str,
+    pub inode: u64,
+}
+
+fn address(hex: &str) -> Option<String> {
+    let (ip, port) = hex.split_once(':')?;
+    let port = u16::from_str_radix(port, 16).ok()?;
+    let words: Vec<u32> = (0..ip.len() / 8).filter_map(|i| u32::from_str_radix(ip.get(i * 8..i * 8 + 8)?, 16).ok()).collect();
+    // The kernel prints every word in the byte order of the processor.
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_ne_bytes()).collect();
+    if let Ok(b) = <[u8; 4]>::try_from(&bytes[..]) {
+        return Some(format!("{}:{port}", std::net::Ipv4Addr::from(b)));
+    }
+    let v6 = std::net::Ipv6Addr::from(<[u8; 16]>::try_from(&bytes[..]).ok()?);
+    Some(match v6.to_ipv4_mapped() {
+        Some(v4) => format!("{v4}:{port}"),
+        None => format!("[{v6}]:{port}"),
+    })
+}
+
+fn parse_sockets(text: &str, tcp: bool) -> Vec<Socket> {
+    const STATES: [&str; 12] = ["", "ESTABLISHED", "SYN_SENT", "SYN_RECV", "FIN_WAIT1", "FIN_WAIT2", "TIME_WAIT", "CLOSE", "CLOSE_WAIT", "LAST_ACK", "LISTEN", "CLOSING"];
+    let one = |l: &str| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        let state = usize::from_str_radix(f.get(3)?, 16).ok()?;
+        Some(Socket {
+            tcp,
+            local: address(f.get(1)?)?,
+            remote: address(f.get(2)?)?,
+            // UDP has no connections; an open port shows as state 7.
+            state: if !tcp && state == 7 { "LISTEN" } else { STATES.get(state)? },
+            inode: f.get(9)?.parse().ok()?,
+        })
+    };
+    text.lines().skip(1).filter_map(one).collect()
+}
+
+pub fn sockets() -> Vec<Socket> {
+    ["tcp", "tcp6", "udp", "udp6"].iter().flat_map(|n| parse_sockets(&text(format!("/proc/net/{n}")), n.starts_with("tcp"))).collect()
+}
+
+/// Which process of the user holds a socket.
+pub fn socket_owners() -> HashMap<u64, i32> {
+    let mut m = HashMap::new();
+    for p in read_dir("/proc").into_iter().flatten().flatten() {
+        let Some(pid) = p.file_name().to_str().and_then(|n| n.parse::<i32>().ok()) else { continue };
+        for f in read_dir(p.path().join("fd")).into_iter().flatten().flatten() {
+            let inode = std::fs::read_link(f.path()).ok().and_then(|t| t.to_str()?.strip_prefix("socket:[")?.strip_suffix(']')?.parse().ok());
+            if let Some(i) = inode {
+                m.insert(i, pid);
+            }
+        }
+    }
+    m
+}
+
+pub fn by_state(list: &[Socket]) -> BTreeMap<&'static str, usize> {
+    let mut m = BTreeMap::new();
+    for s in list.iter().filter(|s| s.tcp) {
+        *m.entry(s.state).or_insert(0) += 1;
+    }
+    m
+}
+
+/// Tracked by the firewall now, and the most it can track.
+pub fn tracked() -> Option<(f64, f64)> {
+    let f = |n: &str| number(format!("/proc/sys/net/netfilter/nf_conntrack_{n}"));
+    Some((f("count")?, f("max")?))
+}
+
+/// Lost packets in percent and the average time in milliseconds.
+pub fn ping(host: &str) -> Option<(f64, Option<f64>)> {
+    // Fails with an exit code when everything is lost, but still prints the numbers.
+    let out = std::process::Command::new("ping").args(["-n", "-q", "-c", "4", "-i", "0.3", "-W", "2", "--", host]).env("LC_ALL", "C").output().ok()?;
+    parse_ping(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn parse_ping(t: &str) -> Option<(f64, Option<f64>)> {
+    let lost = t.split("% packet loss").next()?.rsplit(' ').next()?.parse().ok()?;
+    let time = t.lines().find(|l| l.starts_with("rtt")).and_then(|l| l.split('=').nth(1)?.split('/').nth(1)?.parse().ok());
+    Some((lost, time))
+}
+
+/// How long it takes to find the address of a name.
+pub fn lookup(name: &str) -> Option<f64> {
+    use std::net::ToSocketAddrs;
+    let t = Instant::now();
+    (name, 443).to_socket_addrs().ok()?.next()?;
+    Some(t.elapsed().as_secs_f64() * 1000.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disk_speed_per_second() {
+        let a = DiskCounters::default();
+        let b = DiskCounters { reads: 10, read_bytes: 4096, writes: 30, written_bytes: 8192, request_ms: 80, busy_ms: 500 };
+        assert_eq!(disk_speed(&a, &b, 2.0), DiskSpeed { read: 2048.0, write: 4096.0, reads: 5.0, writes: 15.0, latency_ms: 2.0, busy: 25.0 });
+    }
+
+    #[test]
+    fn reads_drives_from_the_disk_service() {
+        let v = serde_json::json!({"data": [{
+            "/block/nvme0n1": {"org.freedesktop.UDisks2.Block": {"Drive": {"data": "/drives/a"}, "Device": {"data": [47,100,101,118,47,110,0]}, "Size": {"data": 100}}},
+            "/block/nvme0n1p1": {"org.freedesktop.UDisks2.Partition": {}, "org.freedesktop.UDisks2.Block": {"Drive": {"data": "/drives/a"}, "Device": {"data": [47,0]}, "Size": {"data": 50}}},
+            "/block/loop0": {"org.freedesktop.UDisks2.Block": {"Drive": {"data": "/"}, "Size": {"data": 50}}},
+            "/drives/a": {"org.freedesktop.UDisks2.Drive": {"Optical": {"data": false}, "Model": {"data": "Fast"}, "Vendor": {"data": ""}, "RotationRate": {"data": 0}},
+                "org.freedesktop.UDisks2.NVMe.Controller": {"SmartUpdated": {"data": 9}, "SmartCriticalWarning": {"data": []}, "SmartTemperature": {"data": 300}, "SmartPowerOnHours": {"data": 12}}},
+        }]});
+        let d = parse_drives(&v);
+        assert_eq!(d.len(), 1);
+        assert_eq!((d[0].device.as_str(), d[0].model.as_str(), d[0].healthy, d[0].hours, d[0].spins), ("n", "Fast", Some(true), Some(12), false));
+        assert!((d[0].temperature.unwrap() - 26.85).abs() < 0.01);
+    }
+
+    #[test]
+    fn finds_broken_raid() {
+        let t = "Personalities : [raid1]\nmd0 : active raid1 sdb1[1] sda1[0]\n      100 blocks [2/2] [UU]\n\nmd1 : active raid1 sdb2[1]\n      100 blocks [2/1] [_U]\nunused devices: <none>\n";
+        assert_eq!(parse_raid(t), [("RAID md0".into(), "raid1 active".into(), true), ("RAID md1".into(), "raid1 active".into(), false)]);
+    }
+
+    #[test]
+    fn reads_sockets() {
+        let t = "sl local rem st\n 0: 0100007F:1F90 00000000:0000 0A 0:0 0:0 0 1000 0 555 1\n 1: 0100007F:1F90 0200007F:0050 01 0:0 0:0 0 1000 0 556 1\n";
+        let v = parse_sockets(t, true);
+        assert_eq!((v[0].local.as_str(), v[0].state, v[0].inode), ("127.0.0.1:8080", "LISTEN", 555));
+        assert_eq!((v[1].remote.as_str(), v[1].state), ("127.0.0.2:80", "ESTABLISHED"));
+        assert_eq!(address("0000000000000000FFFF00000100007F:0050").unwrap(), "127.0.0.1:80");
+        assert_eq!(by_state(&v)["LISTEN"], 1);
+    }
+
+    #[test]
+    fn reads_ping() {
+        let t = "4 packets transmitted, 3 received, 25% packet loss, time 900ms\nrtt min/avg/max/mdev = 0.5/1.25/2.0/0.1 ms\n";
+        assert_eq!(parse_ping(t), Some((25.0, Some(1.25))));
+        assert_eq!(parse_ping("4 packets transmitted, 0 received, 100% packet loss, time 900ms\n"), Some((100.0, None)));
+    }
+
+    #[test]
+    fn this_computer_answers() {
+        let mut d = Details::default();
+        d.read();
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        let (cpu, memory, _) = d.read();
+        assert!(!cpu.cores.is_empty() && memory.total > memory.available);
+        let c = computer();
+        assert!(c.threads >= c.cores && !c.kernel.is_empty());
+        assert!(volumes().iter().any(|v| v.path == "/" && v.percent > 0.0));
+    }
+}

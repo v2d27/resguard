@@ -15,8 +15,6 @@ pub enum Event {
     Snooze,
     /// Seconds between two measurements.
     Interval(u32),
-    /// The menu was opened or closed.
-    Menu(bool),
     Quit,
 }
 
@@ -26,8 +24,6 @@ pub struct Tray {
     pub bars: Vec<(f64, Level)>,
     /// Symbol of the first value; without it the bars are drawn.
     pub picture: Option<Glyph>,
-    /// One line per metric in the menu.
-    pub lines: Vec<String>,
     pub toggle_text: String,
     pub snooze_text: String,
     pub interval: f64,
@@ -115,7 +111,7 @@ impl ksni::Tray for Tray {
         self.label.clone()
     }
     fn tool_tip(&self) -> ksni::ToolTip {
-        ksni::ToolTip { title: "Resguard".into(), description: self.lines.join("\n"), ..Default::default() }
+        ksni::ToolTip { title: "Resguard".into(), description: self.label.clone(), ..Default::default() }
     }
     fn activate(&mut self, _x: i32, _y: i32, _token: Option<String>) {
         gesture(self.double_click);
@@ -126,20 +122,7 @@ impl ksni::Tray for Tray {
     fn scroll(&mut self, _delta: i32, _o: Orientation, _token: Option<String>) {
         gesture(self.scroll);
     }
-    fn menu_open(&mut self) {
-        send(Event::Menu(true));
-    }
-    fn menu_close(&mut self) {
-        send(Event::Menu(false));
-    }
     fn menu(&self) -> Vec<MenuItem<Self>> {
-        let mut m: Vec<MenuItem<Self>> = self.lines.iter().map(|l| item(l, Event::Open(0))).collect();
-        m.push(MenuItem::Separator);
-        m.push(item(&self.toggle_text, Event::Toggle));
-        m.push(item(&tr("Open dashboard"), Event::Open(0)));
-        m.push(item(&tr("End a process…"), Event::Open(6)));
-        m.push(item(&tr("Limit apps…"), Event::Open(1)));
-        m.push(item(&self.snooze_text, Event::Snooze));
         let choices = self.intervals.iter().map(|&s| {
             CheckmarkItem {
                 label: trf("{} seconds", &[&s.to_string()]),
@@ -149,10 +132,20 @@ impl ksni::Tray for Tray {
             }
             .into()
         });
-        m.push(Submenu { label: tr("Measure every"), submenu: choices.collect(), ..Default::default() }.into());
-        m.push(MenuItem::Separator);
-        m.push(item(&tr("Quit Resguard"), Event::Quit));
-        m
+        let every = trf("Measure every {} seconds", &[&self.interval.to_string()]);
+        // Pages first, then what changes the taskbar. No numbers: they are in the taskbar already.
+        vec![
+            item(&tr("Open Resguard"), Event::Open(0)),
+            item(&tr("Processes"), Event::Open(6)),
+            item(&tr("Limits"), Event::Open(1)),
+            item(&tr("Free disk space"), Event::Open(4)),
+            MenuItem::Separator,
+            item(&self.snooze_text, Event::Snooze),
+            Submenu { label: every, submenu: choices.collect(), ..Default::default() }.into(),
+            item(&self.toggle_text, Event::Toggle),
+            MenuItem::Separator,
+            item(&tr("Quit Resguard"), Event::Quit),
+        ]
     }
 }
 

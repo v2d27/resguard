@@ -1,7 +1,20 @@
 //! Connects measurements, taskbar item, windows and limits. Runs on the UI thread.
 
+mod actions;
+mod charts;
+#[path = "app/disk.rs"]
+mod disk_page;
+#[path = "app/logs.rs"]
+mod logs_page;
+mod performance;
+#[path = "app/processes.rs"]
+mod process_page;
+#[path = "app/services.rs"]
+mod services_page;
+
 use crate::alerts::State;
 use crate::config::{Config, Format, Gesture, Kind, Labels, Metric};
+use crate::events::Events;
 use crate::i18n::{self, tr, trf};
 use crate::icons::{self, Glyph};
 use crate::limits::{self, Applied, Machine};
@@ -10,7 +23,7 @@ use crate::sample::{self, Level, Reading, Sampler, level};
 use crate::tray::{self, Event, Tray};
 use crate::units::{self, App as RunningApp, AppSampler};
 use crate::update::{self, Updates};
-use crate::{Api, AppView, CleanView, Dashboard, MetricView, ProcessView, RuleView, SettingView, Tip, system};
+use crate::{Api, AppView, CleanView, Dashboard, Live, MetricView, ProcessView, RuleView, SettingView, Tip, system};
 use ksni::blocking::Handle;
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -48,8 +61,9 @@ pub struct App {
     by_cpu: bool,
     /// Processes that were asked to end, and when.
     ending: HashMap<Id, Instant>,
-    menu_open: bool,
     history: Vec<VecDeque<f32>>,
+    /// When the values of `history` were measured.
+    times: VecDeque<i64>,
     alerts: Vec<State>,
     quiet_until: Option<Instant>,
     tray: Option<Handle<Tray>>,
@@ -67,6 +81,13 @@ pub struct App {
     clean: Vec<(String, String, bool)>, // size, state, busy
     updates: Updates,
     upgrading: bool,
+    performance: performance::Performance,
+    opened: process_page::Opened,
+    services: services_page::Services,
+    logs: logs_page::Logs,
+    disk: disk_page::Disk,
+    auto: actions::Auto,
+    events: Events,
 }
 
 fn with<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
@@ -103,12 +124,6 @@ pub fn handle(e: Event) {
         }
         Event::Interval(secs) => {
             with(|a| a.option("refresh", secs as i32));
-        }
-        Event::Menu(open) => {
-            with(|a| {
-                a.menu_open = open;
-                a.update_tray();
-            });
         }
         Event::Quit => {
             with(|a| {
@@ -170,8 +185,8 @@ pub fn start(open: Option<i32>) -> Result<(), String> {
         process_filter: String::new(),
         by_cpu: false,
         ending: HashMap::new(),
-        menu_open: false,
         history: vec![],
+        times: VecDeque::new(),
         alerts: vec![],
         quiet_until: None,
         tray: None,
@@ -189,6 +204,13 @@ pub fn start(open: Option<i32>) -> Result<(), String> {
         clean: vec![],
         updates: Updates::load(),
         upgrading: false,
+        performance: performance::Performance::default(),
+        opened: process_page::Opened::default(),
+        services: services_page::Services::default(),
+        logs: logs_page::Logs::default(),
+        disk: disk_page::Disk::default(),
+        auto: actions::Auto::default(),
+        events: Events::load(crate::history::state_dir().join("events.jsonl")),
         config,
     };
     i18n::select(&app.config.general.language);
@@ -239,6 +261,7 @@ impl App {
         self.measure();
         self.update_tray();
         self.check_alerts();
+        self.step_actions();
         let due = self
             .limits_at
             .is_none_or(|t| t.elapsed() >= Duration::from_secs(self.config.limits.reapply_secs));
@@ -246,6 +269,12 @@ impl App {
             self.sync_limits();
         }
         self.look_for_update();
+        match self.tab() {
+            Some(0) => self.load_services(60),
+            Some(8) => self.load_services(10),
+            Some(9) => self.follow_logs(),
+            _ => {}
+        }
         self.show_live();
     }
 
@@ -277,6 +306,10 @@ impl App {
                 h.pop_front();
             }
         }
+        self.times.push_back(crate::history::now());
+        while self.times.len() > self.config.general.history_points {
+            self.times.pop_front();
+        }
         // Looking at every app costs the most, so only when somebody needs the answer. Processor
         // use needs two looks, that is why a coming processor warning starts early.
         let warning = metrics.iter().zip(&self.alerts).any(|(m, a)| m.kind == Kind::Cpu && m.alert && a.is_pending());
@@ -286,6 +319,7 @@ impl App {
         if self.tab() == Some(6) {
             self.read_processes();
         }
+        self.measure_vitals();
     }
 
     /// Page that is open now.
@@ -313,17 +347,6 @@ impl App {
                     .collect()
             },
             picture,
-            lines: match &self.tray_shown {
-                // Nobody sees the menu now: keep the old numbers instead of sending new ones.
-                Some(old) if !self.menu_open && old.lines.len() == c.metrics.0.len() && old.vietnamese == i18n::active() => {
-                    old.lines.clone()
-                }
-                _ => pairs()
-                    .map(|(m, r)| {
-                        format!("{}:  {}  ({})", tr(&m.name), sample::percent_text(r), sample::value_text(m.kind, r))
-                    })
-                    .collect(),
-            },
             toggle_text: match c.panel.format {
                 Format::Percent => tr("Show used / maximum"),
                 Format::Value => tr("Show percentage"),
@@ -410,13 +433,14 @@ impl App {
             _ => trf("{} used", &[&sample::value_text(m.kind, r)]),
         };
         let apps = self.heaviest(m.kind);
+        let (percent, a) = (r.percent as f32, self.config.alerts.clone());
         // Memory and processor: the page where the cause can be ended.
         let page = match m.kind {
             Kind::Disk => 4,
             Kind::Io => 0,
             _ => 6,
         };
-        let (percent, a) = (r.percent as f32, self.config.alerts.clone());
+        self.describe_warning(l, format!("{heading}. {detail}"));
         if a.notification {
             let (h, d) = (heading.clone(), format!("{detail}\n{apps}"));
             let urgency = if l == Level::Critical { "critical" } else { "normal" };
@@ -426,7 +450,9 @@ impl App {
                 }
             });
         }
+        // The question about an automatic action is more important.
         if a.tooltip
+            && !self.is_counting_down()
             && let Err(e) = self.show_tip(&heading, &detail, &apps, l, percent, page) {
                 eprintln!("resguard: warning window: {e}");
             }
@@ -448,17 +474,7 @@ impl App {
     }
 
     fn show_tip(&mut self, heading: &str, detail: &str, apps: &str, l: Level, percent: f32, page: i32) -> Result<(), String> {
-        self.hide_tip();
-        NEXT_IS_TIP.set(true);
-        let tip = Tip::new();
-        if let Ok(t) = &tip {
-            t.window(); // creates the native window settings now, while the flag is set
-        }
-        NEXT_IS_TIP.set(false);
-        let tip = tip.map_err(|e| e.to_string())?;
-        i18n::select(&self.config.general.language);
-        tip.set_dark(self.config.general.theme != "light");
-        tip.set_font(self.font());
+        let tip = self.new_tip()?;
         tip.set_open_text(match page { 4 => tr("Free space"), 6 => tr("See processes"), _ => tr("See details") }.into());
         tip.set_heading(heading.into());
         tip.set_detail(detail.into());
@@ -481,16 +497,51 @@ impl App {
                 a.open(page);
             })
         });
+        self.show_new_tip(tip)?;
+        let visible = Duration::from_secs(self.config.alerts.visible_secs);
+        self.tip_timer.start(TimerMode::SingleShot, visible, || {
+            with(App::hide_tip);
+        });
+        Ok(())
+    }
+
+    /// The countdown of an automatic action. Stays until it is answered or over.
+    fn ask_tip(&mut self, heading: &str, detail: &str, percent: f32, [keep, now]: [String; 2]) -> Result<(), String> {
+        let tip = self.new_tip()?;
+        tip.set_question(true);
+        tip.set_heading(heading.into());
+        tip.set_detail(detail.into());
+        tip.set_level(Level::Critical as i32);
+        tip.set_percent(percent);
+        tip.set_open_text(keep.into());
+        tip.set_pause_text(now.into());
+        tip.on_open(|| post(App::keep_running));
+        tip.on_pause(|| post(App::act));
+        self.show_new_tip(tip)
+    }
+
+    fn new_tip(&mut self) -> Result<Tip, String> {
+        self.hide_tip();
+        NEXT_IS_TIP.set(true);
+        let tip = Tip::new();
+        if let Ok(t) = &tip {
+            t.window(); // creates the native window settings now, while the flag is set
+        }
+        NEXT_IS_TIP.set(false);
+        let tip = tip.map_err(|e| e.to_string())?;
+        i18n::select(&self.config.general.language);
+        tip.set_dark(self.config.general.theme != "light");
+        tip.set_font(self.font());
+        Ok(tip)
+    }
+
+    fn show_new_tip(&mut self, tip: Tip) -> Result<(), String> {
         tip.show().map_err(|e| e.to_string())?;
         self.tip = Some(tip);
         self.place_tip();
         // The final height is known after the first layout.
         Timer::single_shot(Duration::from_millis(60), || {
             with(|a| a.place_tip());
-        });
-        let visible = Duration::from_secs(self.config.alerts.visible_secs);
-        self.tip_timer.start(TimerMode::SingleShot, visible, || {
-            with(App::hide_tip);
         });
         Ok(())
     }
@@ -636,6 +687,7 @@ impl App {
     fn after_change(&mut self) {
         i18n::select(&self.config.general.language);
         self.history.clear();
+        self.times.clear();
         self.alerts.clear();
         self.clean.clear();
         self.restart_tick();
@@ -683,6 +735,8 @@ impl App {
         self.processes = vec![];
         self.process_sampler = ProcessSampler::default();
         self.process_filter.clear();
+        self.opened = process_page::Opened::default();
+        self.logs = logs_page::Logs::default();
         self.restart_tick();
         // SAFETY: only returns unused heap memory to the system.
         unsafe { libc::malloc_trim(0) };
@@ -700,31 +754,62 @@ impl App {
 
     fn tab_opened(&mut self, tab: i32) {
         match tab {
-            0 => self.apps = self.app_sampler.read(&self.config.general.app_names),
-            6 => self.read_processes(),
+            0 => {
+                self.apps = self.app_sampler.read(&self.config.general.app_names);
+                self.load_services(60);
+            }
+            2 => self.show_events(),
+            6 => {
+                self.opened = self.opened.back_to_list();
+                self.read_processes();
+            }
+            7 => {
+                self.open_performance();
+                self.read_processes();
+            }
+            8 => {
+                self.show_services();
+                self.load_services(5);
+            }
+            9 => self.open_logs(),
+            10 => self.step_actions(),
             3 => {
                 self.load_system();
                 self.show_system();
             }
-            4 => self.measure_cleanup(),
+            4 => {
+                self.measure_cleanup();
+                self.show_folders();
+                self.show_usage();
+            }
             _ => {}
         }
         self.show_live();
     }
 
     /// Values that change all the time.
-    fn show_live(&self) {
+    fn show_live(&mut self) {
+        match self.tab() {
+            Some(6) => self.show_process(),
+            Some(7) => self.show_performance(),
+            _ => {}
+        }
+        let blank = self.config.general.history_points.saturating_sub(self.times.len());
+        let times: Vec<i64> = std::iter::repeat_n(0, blank).chain(self.times.iter().copied()).collect();
         let Some(w) = &self.window else { return };
         let c = &self.config;
         w.set_as_value(c.panel.format == Format::Value);
         let mut worst = (Level::Ok, tr("Everything is fine. There is enough room for more apps."));
         let mut views = vec![];
-        for ((m, r), h) in c.metrics.0.iter().zip(&self.readings).zip(&self.history) {
+        for (i, ((m, r), h)) in c.metrics.0.iter().zip(&self.readings).zip(&self.history).enumerate() {
             let l = level(r.percent, m);
             if l > worst.0 {
                 worst = (l, format!("{}: {}.", heading(m, l), sample::value_text(m.kind, r)));
             }
             let blank = c.general.history_points.saturating_sub(h.len());
+            let values: Vec<f32> = std::iter::repeat_n(charts::GAP, blank).chain(h.iter().copied()).collect();
+            let points = charts::Points { times: times.clone(), names: vec![tr(&m.name)], values: vec![values.clone()] };
+            charts::keep(100 + i as i32, points, charts::Unit::Percent);
             views.push(MetricView {
                 name: tr(&m.name).into(),
                 label: tr(&m.label).into(),
@@ -736,11 +821,13 @@ impl App {
                 warn: m.warn as f32,
                 critical: m.critical as f32,
                 in_panel: m.in_panel,
+                in_overview: m.in_overview,
                 alert: m.alert,
-                history: model(std::iter::repeat_n(0.0, blank).chain(h.iter().copied()).collect()),
+                history: model(values),
             });
         }
         update_model(&w.get_metrics(), views, |m| w.set_metrics(m));
+        w.set_history_from(self.times.front().map(|t| crate::history::clock(*t)).unwrap_or_default().into());
         w.set_summary(worst.1.into());
         w.set_summary_level(worst.0 as i32);
         let most = self.apps.first().map(|a| a.memory).unwrap_or(1).max(1) as f32;
@@ -758,8 +845,10 @@ impl App {
             .collect();
         update_model(&w.get_apps(), apps, |m| w.set_apps(m));
         match w.get_tab() {
+            0 => self.show_computer(w),
             1 => w.set_rule_now(model(self.rule_now())),
             6 => self.show_processes(w),
+            10 => self.show_actions(),
             _ => {}
         }
     }
@@ -767,7 +856,10 @@ impl App {
     // ---- processes ----
 
     fn read_processes(&mut self) {
-        self.processes = self.process_sampler.read(&self.config.processes, self.sampler.mem_total);
+        self.processes = self.process_sampler.read(&self.config.processes, self.sampler.mem_total, self.opened.all_users);
+        for p in self.processes.iter_mut().filter(|p| !p.protected && self.performance.growth.is_growing(p.id)) {
+            p.reason = Some(Reason::Growing);
+        }
         // When something runs out, always name the ones that would help the most.
         let high = |kinds: &[Kind]| {
             let mut all = self.config.metrics.0.iter().zip(&self.readings);
@@ -784,7 +876,7 @@ impl App {
     }
 
     fn show_processes(&self, w: &Dashboard) {
-        let rows = self.config.processes.rows;
+        let rows = self.config.processes.rows + self.opened.more;
         let mut list: Vec<&Process> = self.processes.iter().collect();
         list.sort_by(|a, b| {
             if self.by_cpu { b.cores.total_cmp(&a.cores).then(b.memory.cmp(&a.memory)) } else { b.memory.cmp(&a.memory) }
@@ -794,22 +886,29 @@ impl App {
             .iter()
             .filter(|p| p.reason.is_some() || self.ending.contains_key(&p.id))
             .take(rows)
-            .map(|p| self.process_view(p))
+            .map(|p| self.process_view(p, 0))
             .collect();
         let find = self.process_filter.to_lowercase();
-        let all = list
-            .iter()
-            .filter(|p| find.is_empty() || processes::full_name(p).to_lowercase().contains(&find) || p.id.pid.to_string() == find)
-            .take(rows)
-            .map(|p| self.process_view(p))
-            .collect();
+        list.retain(|p| find.is_empty() || processes::full_name(p).to_lowercase().contains(&find) || p.id.pid.to_string() == find);
+        let count = list.len();
+        let order = if self.opened.tree { processes::tree(&list) } else { list.into_iter().map(|p| (p, 0)).collect() };
+        let all = order.into_iter().take(rows).map(|(p, depth)| self.process_view(p, depth)).collect();
+        let live = w.global::<Live>();
+        live.set_process_more(count > rows);
+        live.set_process_count(self.process_count().into());
+        live.set_process_scope(self.opened.all_users as i32);
+        live.set_process_tree(self.opened.tree as i32);
         update_model(&w.get_suggested(), suggested, |m| w.set_suggested(m));
         update_model(&w.get_processes(), all, |m| w.set_processes(m));
         w.set_process_sort(self.by_cpu as i32);
     }
 
-    fn process_view(&self, p: &Process) -> ProcessView {
-        let app = processes::part_of(p.id.pid, &self.config.general.app_names).unwrap_or_default();
+    fn process_view(&self, p: &Process, depth: usize) -> ProcessView {
+        let app = if p.mine {
+            processes::part_of(p.id.pid, &self.config.general.app_names).unwrap_or_default()
+        } else {
+            processes::user_name(p.uid)
+        };
         let force_after = Duration::from_secs(self.config.processes.force_after_secs);
         ProcessView {
             pid: p.id.pid,
@@ -821,6 +920,7 @@ impl App {
                 Some(Reason::Memory) => tr("Uses a lot of memory"),
                 Some(Reason::Busy) => tr("Has kept the processor busy for a long time"),
                 Some(Reason::BusyNow) => tr("Uses the processor the most now"),
+                Some(Reason::Growing) => tr("Its memory only keeps growing, maybe a leak"),
                 Some(Reason::Leftover) => tr("Still running although its terminal command has ended"),
                 None => String::new(),
             }
@@ -831,6 +931,7 @@ impl App {
                 None => 0,
             },
             protected: p.protected,
+            depth: depth as i32,
         }
     }
 
@@ -892,6 +993,10 @@ impl App {
         w.set_dark(c.general.theme != "light");
         w.set_collapsed(c.general.sidebar_collapsed);
         self.show_update();
+        self.show_actions();
+        let live = w.global::<Live>();
+        live.set_history_on(c.history.enabled);
+        live.set_history_days(c.history.keep_days as i32);
         w.set_presets(model(c.limits.presets.iter().map(|p| tr(&p.name).into()).collect()));
         w.set_refresh_secs(c.general.refresh_secs.round().max(1.0) as i32);
         w.set_window_refresh_secs(c.general.window_refresh_secs.round().max(1.0) as i32);
@@ -939,6 +1044,14 @@ impl App {
                 i18n::select(&c.general.language);
             }
             "keep-limits" => c.limits.keep_on_exit = on,
+            "countdown" => c.actions.countdown_secs = n,
+            "rest" => c.actions.rest_secs = n,
+            "history" => c.history.enabled = on,
+            "history-days" => c.history.keep_days = n as u32,
+            n if n.starts_with("overview-") => {
+                let Some(m) = n[9..].parse::<usize>().ok().and_then(|i| c.metrics.0.get_mut(i)) else { return };
+                m.in_overview = on;
+            }
             "autostart" => {
                 let verb = if on { "enable" } else { "disable" };
                 if let Err(e) = units::run("systemctl", &["--user", verb, SERVICE]) {
@@ -1253,6 +1366,12 @@ fn folder_size(paths: &[String]) -> String {
 
 /// Connects the buttons of the window.
 fn connect(w: &Dashboard) {
+    performance::connect(w);
+    process_page::connect(w);
+    services_page::connect(w);
+    logs_page::connect(w);
+    disk_page::connect(w);
+    actions::connect(w);
     let api = w.global::<Api>();
     api.on_upgrade(|| {
         with(App::upgrade);
@@ -1447,7 +1566,7 @@ mod tests {
         let l = log.clone();
         w.global::<Api>().on_end_process(move |pid, force| l.borrow_mut().push(format!("end {pid} {force}")));
         let row = |state, protected| ProcessView {
-            pid: 42, name: "x".into(), detail: "".into(), memory: "".into(), cpu: "".into(), reason: "".into(), state, protected,
+            pid: 42, name: "x".into(), detail: "".into(), memory: "".into(), cpu: "".into(), reason: "".into(), state, protected, depth: 0,
         };
         w.set_processes(model(vec![row(0, false)]));
         press(&w, "End");
@@ -1510,6 +1629,64 @@ mod tests {
     }
 
     #[test]
+    fn new_pages_ask_before_something_is_lost() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = Dashboard::new().unwrap();
+        w.window().set_size(slint::LogicalSize::new(1100.0, 3000.0));
+        made_up_pages(&w);
+        let log = Rc::new(Cell_::new(Vec::<String>::new()));
+        let (api, live) = (w.global::<Api>(), w.global::<Live>());
+        let l = log.clone();
+        api.on_service_do(move |v| l.borrow_mut().push(format!("service {v}")));
+        let l = log.clone();
+        api.on_folders_remove(move || l.borrow_mut().push("remove folders".into()));
+        let l = log.clone();
+        api.on_folders_choose(move |k, i, on| l.borrow_mut().push(format!("choose {k} {i} {on}")));
+        let l = log.clone();
+        api.on_events_clear(move || l.borrow_mut().push("clear".into()));
+        let l = log.clone();
+        api.on_action_enable(move |i, on| l.borrow_mut().push(format!("action {i} {on}")));
+        w.show().unwrap();
+
+        press(&w, "Services");
+        assert_eq!(w.get_tab(), 8);
+        let service = |protected| crate::ServiceView { name: "cron.service".into(), running: true, protected, ..Default::default() };
+        live.set_service(service(false));
+        live.set_service_open(true);
+        press(&w, "Stop");
+        assert!(log.borrow().is_empty(), "stopping a service needs a second click");
+        press(&w, "Really: Stop?");
+        assert_eq!(log.take(), ["service stop"]);
+        live.set_service(service(true));
+        assert!(ElementHandle::find_by_accessible_label(&w, "Stop").next().is_none(), "protected services have no buttons");
+
+        press(&w, "Free disk space");
+        press(&w, "Developer folders");
+        press(&w, "Remove chosen folders");
+        assert!(log.borrow().is_empty(), "removing folders needs a second click");
+        press(&w, "~/projects/shop/node_modules");
+        assert_eq!(log.take().len(), 1);
+        assert!(ElementHandle::find_by_accessible_label(&w, "Really remove for good?").next().is_none(), "another choice asks again");
+        press(&w, "Remove chosen folders");
+        press(&w, "Really remove for good?");
+        assert_eq!(log.take(), ["remove folders"]);
+        live.set_folders_chosen("".into());
+        press(&w, "Remove chosen folders");
+        press(&w, "Remove chosen folders");
+        assert!(log.borrow().is_empty(), "nothing chosen, nothing removed");
+
+        press(&w, "Automatic actions");
+        press(&w, "One process uses over 50% of the memory for 60 seconds");
+        assert_eq!(log.take(), ["action 1 true"]);
+        press(&w, "Warnings");
+        press(&w, "History");
+        press(&w, "Clear the history");
+        assert!(log.borrow().is_empty());
+        press(&w, "Really clear?");
+        assert_eq!(log.take(), ["clear"]);
+    }
+
+    #[test]
     fn keyboard_reaches_the_buttons() {
         use slint::platform::{Key, WindowEvent};
         i_slint_backend_testing::init_no_event_loop();
@@ -1530,7 +1707,7 @@ mod tests {
         key(Key::Tab);
         key(Key::Tab);
         key(Key::Return);
-        assert_eq!(w.get_tab(), 6, "the second page is Processes");
+        assert_eq!(w.get_tab(), 7, "the second page is Performance");
     }
 
     /// Pictures for the README, with made-up data so that nobody's processes are published.
@@ -1574,7 +1751,7 @@ mod tests {
             MetricView {
                 name: name.into(), label: name.into(), percent, percent_text: format!("{percent:.0}%").into(),
                 value_text: value.into(), level, level_text: ["OK", "High", "Critical"][level as usize].into(),
-                warn, critical, in_panel: true, alert: true, history: model(history.collect()),
+                warn, critical, in_panel: true, in_overview: true, alert: true, history: model(history.collect()),
             }
         };
         w.set_metrics(model(vec![
@@ -1594,7 +1771,7 @@ mod tests {
         ]));
         let process = |pid, name: &str, detail: &str, memory: &str, cpu: &str, reason: &str| ProcessView {
             pid, name: name.into(), detail: format!("{detail}, PID {pid}").into(), memory: memory.into(), cpu: cpu.into(),
-            reason: reason.into(), state: 0, protected: name == "gnome-shell",
+            reason: reason.into(), state: 0, protected: name == "gnome-shell", depth: 0,
         };
         let heavy = process(48213, "node server.js", "Terminal windows, running for 3 h", "2.1 GB", "4%", "Uses a lot of memory");
         let old = process(39120, "python3 train.py", "Terminal windows, running for 6 h", "910 MB", "11%",
@@ -1626,6 +1803,7 @@ mod tests {
         w.set_repeat(10);
         w.set_visible_secs(15);
         w.set_snooze(30);
+        w.set_history_from("14:21".into());
         w.set_config_path("~/.config/resguard/config.toml".into());
         w.set_settings(model(Config::default().system.settings.iter().map(|s| SettingView {
             name: s.name.as_str().into(), help: s.help.as_str().into(), unit: s.unit.as_str().into(),
@@ -1635,15 +1813,42 @@ mod tests {
         w.set_cleanup(model(Config::default().cleanup.actions.iter().zip(["1.8 GB", "240 MB", "3.1 GB", "620 MB", ""]).map(|(a, size)| CleanView {
             name: a.name.as_str().into(), help: a.help.as_str().into(), size: size.into(), state: "".into(), busy: false,
         }).collect()));
-        // Page, part of the settings, only symbols in the sidebar.
+        made_up_pages(&w);
+        let wave = |base: f32, size: f32, speed: f32| (0..100).map(|i| {
+            (base + (i as f32 * speed).sin() * size + (i as f32 * speed * 3.1).sin() * size * 0.4).max(0.0)
+        }).collect::<Vec<f32>>();
+        let times = |step: i64| (0..100).map(|i| 1_798_520_000 + i * step).collect::<Vec<i64>>();
+        let names = |n: &[&str]| n.iter().map(|n| tr(n)).collect();
+        let points = charts::Points { times: times(3), names: names(&["Programs", "System", "Waiting for the disk"]), values: vec![wave(38.0, 14.0, 0.11), wave(12.0, 4.0, 0.2), wave(3.0, 3.0, 0.3)] };
+        let processor = charts::view(1, tr("Processor use"), points, charts::Unit::Percent, Some((85.0, 95.0)));
+        let points = charts::Points { times: times(864), names: names(&["Read", "Write"]), values: vec![wave(9e6, 8e6, 0.13), wave(4e6, 3e6, 0.21)] };
+        let traffic = charts::view(1, tr("Disk traffic"), points, charts::Unit::Speed, None);
+        // Page, part of the page, only symbols in the sidebar.
         let pages = [
-            ("overview", 0, 0, false), ("overview-collapsed", 0, 0, true), ("processes", 6, 0, false), ("limits", 1, 0, false),
-            ("warnings", 2, 0, false), ("disk-space", 4, 0, false), ("settings", 5, 0, false), ("settings-system", 5, 1, false),
+            ("overview", 0, 0, false), ("overview-collapsed", 0, 0, true), ("performance", 7, 0, false), ("performance-disks", 7, 2, false),
+            ("processes", 6, 0, false), ("process", 6, 1, false), ("services", 8, 0, false), ("logs", 9, 0, false), ("limits", 1, 0, false),
+            ("warnings", 2, 0, false), ("actions", 10, 0, false), ("disk-space", 4, 0, false), ("developer-folders", 4, 1, false),
+            ("largest-files", 4, 2, false), ("settings", 5, 0, false), ("settings-system", 5, 1, false),
         ];
         for (theme, (name, tab, part, collapsed)) in ["dark", "light"].into_iter().flat_map(|t| pages.map(|p| (t, p))) {
             w.set_dark(theme == "dark");
             w.set_tab(tab);
             w.set_settings_tab(part);
+            w.set_disk_tab(part);
+            let live = w.global::<Live>();
+            live.set_process_open(part);
+            if tab == 7 {
+                made_up_pages(&w);
+                if part == 2 {
+                    live.set_cores(model(vec![]));
+                    live.set_tables(model(vec![]));
+                    live.set_groups(model(vec![]));
+                } else {
+                    live.set_volumes(model(vec![]));
+                }
+            }
+            live.set_part(part);
+            live.set_charts(model(if part == 2 { vec![traffic.clone()] } else { vec![processor.clone()] }));
             w.set_collapsed(collapsed);
             w.set_upgrade(collapsed);
             w.set_check_updates(true);
@@ -1660,6 +1865,104 @@ mod tests {
             file.extend_from_slice(pixels.as_bytes());
             std::fs::write(folder.join(format!("{name}-{theme}.ppm")), file).unwrap();
         }
+    }
+
+    fn made_up_pages(w: &Dashboard) {
+        use crate::{EventView, FolderRow, Group, LogView, RuleRow, ServiceView, UsageRow, VolumeView};
+        use performance::{cells, fact, table};
+        let live = w.global::<Live>();
+        live.set_computer(model(vec![
+            fact("Name", "my-computer"), fact("System", "Ubuntu 24.04.4 LTS"), fact("Kernel", "7.0.0-44-generic"),
+            fact("Model", "Example 14"), fact("Processor", "8 × 3.2 GHz"), fact("Memory", "15.6 GB"),
+            fact("Running for", "9 h 12 min"), fact("Processes", "412"), fact("Services", "96 running, 1 failed"),
+        ]));
+        live.set_failed_services(1);
+        live.set_cores(model(vec![62.0, 41.0, 18.0, 77.0, 9.0, 33.0, 25.0, 51.0]));
+        live.set_groups(model(vec![Group {
+            heading: "Example processor".into(), help: "4 cores, 8 threads".into(),
+            facts: model(vec![fact("Speed now", "2.9 / 4.3 GHz"), fact("Temperature", "61 °C"), fact("Slowed down by heat", "0 times since the start"),
+                fact("Load (1, 5, 15 minutes)", "2.10   1.84   1.32"), fact("Programs waiting for the processor", "3% of the time"), fact("Task switches", "8420 per second")]),
+        }]));
+        let volume = |name: &str, detail: &str, value: &str, percent, level, note: &str| VolumeView {
+            name: name.into(), detail: detail.into(), value: value.into(), percent, level, note: note.into(),
+        };
+        live.set_volumes(model(vec![
+            volume("/", "nvme0n1p4, ext4, files: 12% of the possible number", "220 GB of 468 GB", 47.0, 0, "Full in about 74 days when it goes on like in the last weeks."),
+            volume("/media/backup", "sda1, ext4, files: 2% of the possible number", "1.7 TB of 1.8 TB", 93.0, 1, ""),
+        ]));
+        live.set_tables(model(vec![table("My processes that use the most processor time", "", ["Process", "App", "PID", "Processor"], vec![
+            cells("node server.js", "Terminal windows", "48213", "24%"), cells("chrome (renderer)", "Google Chrome", "5120", "11%"),
+        ])]));
+        live.set_process_count("188 processes, 3 working now".into());
+        live.set_process_more(true);
+        live.set_process(ProcessView {
+            pid: 48213, name: "node server.js".into(), detail: "Terminal windows, running for 3 h, PID 48213".into(), memory: "2.1 GB".into(),
+            cpu: "4%".into(), reason: "Uses a lot of memory".into(), state: 0, protected: false, depth: 0,
+        });
+        live.set_process_facts(model(vec![fact("State", "Waiting for something to do"), fact("Memory", "2.1 GB"), fact("Processor", "4.1%"),
+            fact("User", "me"), fact("Threads", "11"), fact("Open files", "42")]));
+        let up: Vec<f32> = (0..60).map(|i| 6.0 + i as f32 * 0.12).collect();
+        let busy: Vec<f32> = (0..60).map(|i| 20.0 + (i as f32 * 0.4).sin() * 15.0).collect();
+        let points = charts::Points { times: (0..60).map(|i| 1_798_520_000 + i * 2).collect(), names: vec![tr("Processor"), tr("Memory")], values: vec![busy, up] };
+        live.set_process_charts(model(vec![charts::view(20, tr("Share of this computer"), points, charts::Unit::Percent, None)]));
+        live.set_process_cores(8);
+        live.set_cores_max(8);
+        let service = |name: &str, about: &str, state: &str, level, memory: &str, start: &str| ServiceView {
+            name: name.into(), about: about.into(), state: state.into(), level, memory: memory.into(), at_start: start.into(),
+            running: state == "Running", ..Default::default()
+        };
+        live.set_services(model(vec![
+            service("backup.service", "Copy files to the backup disk", "Failed", 2, "", "Yes"),
+            service("bluetooth.service", "Bluetooth service", "Running", 0, "4 MB", "Yes"),
+            service("cron.service", "Regular background program processing daemon", "Running", 0, "18 MB", "Yes"),
+            service("cups.service", "CUPS Scheduler", "Running", 0, "9 MB", "Yes"),
+            service("docker.service", "Docker Application Container Engine", "Running", 0, "212 MB", "Yes"),
+            service("postgresql.service", "PostgreSQL RDBMS", "Not running", 0, "", "No"),
+        ]));
+        live.set_services_count("6 of 201 services".into());
+        let log = |time: &str, level, kind: &str, source: &str, message: &str| LogView {
+            time: time.into(), level, level_text: kind.into(), source: source.into(), message: message.into(), count: "".into(),
+        };
+        live.set_logs(model(vec![
+            log("12-29 14:02:11", 2, "Error", "backup", "Cannot reach /media/backup: No such device"),
+            log("12-29 13:58:40", 1, "Warning", "kernel", "usb 1-2: device descriptor read/64, error -71"),
+            log("12-29 13:41:07", 1, "Warning", "NetworkManager", "connectivity check took longer than expected"),
+            log("12-29 13:20:55", 2, "Error", "cupsd", "Unable to open listen socket for address [v1.::1]:631"),
+        ]));
+        live.set_logs_count("4 entries".into());
+        let rule = |enabled, title: &str, when, percent, secs, now: &str| RuleRow {
+            enabled, title: title.into(), when, percent, for_secs: secs, what: 0, programs: "".into(), now: now.into(),
+        };
+        live.set_rules(model(vec![
+            rule(true, "Memory of the computer over 95% for 20 seconds", 0, 95.0, 20, "Would choose now: node server.js, 13% of the computer"),
+            rule(false, "One process uses over 50% of the memory for 60 seconds", 3, 50.0, 60, "Would choose now: node server.js, 13% of the computer"),
+        ]));
+        live.set_countdown(10);
+        live.set_rest(30);
+        live.set_events(model(vec![EventView { time: "2026-12-29 14:02".into(), level: 1, kind: "Warning".into(), text: "Memory is getting full. 12.5 of 15.6 GB used".into() }]));
+        let folder = |header, name: &str, detail: &str, size: &str, chosen, locked, open| FolderRow {
+            header, kind: 0, item: 0, name: name.into(), detail: detail.into(), size: size.into(), chosen, locked, open,
+        };
+        live.set_folders(model(vec![
+            folder(true, "Node.js packages", "3 folders.  Folder node_modules. Comes back with npm install.", "2.9 GB", 1, false, true),
+            folder(false, "~/projects/shop/node_modules", "Project last changed 210 days ago.", "1.6 GB", 2, false, false),
+            folder(false, "~/projects/blog/node_modules", "Project last changed 96 days ago.", "840 MB", 2, false, false),
+            folder(false, "~/projects/api/node_modules", "In use by a program now.", "510 MB", 0, true, false),
+            folder(true, "Terraform", "6 folders.  Folder .terraform: providers and modules. Comes back with terraform init.", "4.2 GB", 2, false, false),
+            folder(true, "Terragrunt", "2 folders.  Folder .terragrunt-cache. Comes back with the next terragrunt command.", "1.1 GB", 0, false, false),
+            folder(true, "Python environments", "4 folders.  Folders venv and .venv with installed packages. Comes back with pip install.", "1.9 GB", 0, false, false),
+        ]));
+        live.set_folders_state(2);
+        live.set_folders_total("15 folders with 10.1 GB found.".into());
+        live.set_folders_chosen("8 chosen, frees about 6.6 GB".into());
+        let usage = |name: &str, size: &str, share, folder| UsageRow { name: name.into(), path: "".into(), size: size.into(), share, folder };
+        live.set_usage_state(2);
+        live.set_usage_path("~".into());
+        live.set_usage_total("184 GB".into());
+        live.set_usage_folders(model(vec![usage("projects", "71 GB", 100.0, true), usage("Videos", "52 GB", 73.0, true), usage("Downloads", "24 GB", 34.0, true), usage("Pictures", "18 GB", 25.0, true)]));
+        live.set_usage_files(model(vec![usage("~/Videos/holiday.mp4", "8.4 GB", 100.0, false), usage("~/Downloads/ubuntu.iso", "6.2 GB", 74.0, false)]));
+        live.set_history_on(true);
+        live.set_history_days(30);
     }
 
     #[test]

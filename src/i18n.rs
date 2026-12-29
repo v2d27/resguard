@@ -106,12 +106,34 @@ mod tests {
     #[test]
     fn everything_has_a_vietnamese_text() {
         let map = parse(PO);
-        let mut texts = literals(include_str!("../ui/app.slint"), "@tr(\"");
-        for code in [include_str!("app.rs"), include_str!("sample.rs"), include_str!("system.rs"), include_str!("tray.rs"), include_str!("update.rs")] {
-            let code = code.split("#[cfg(test)]").next().unwrap();
-            texts.extend(literals(code, "tr(\""));
-            texts.extend(literals(code, "trf(\""));
+        let mut texts = vec![];
+        for ui in [
+            include_str!("../ui/app.slint"), include_str!("../ui/widgets.slint"), include_str!("../ui/chart.slint"),
+            include_str!("../ui/performance.slint"), include_str!("../ui/process.slint"), include_str!("../ui/services.slint"),
+            include_str!("../ui/logs.slint"), include_str!("../ui/actions.slint"), include_str!("../ui/disk.slint"),
+        ] {
+            texts.extend(literals(ui, "@tr(\""));
         }
+        for code in [
+            include_str!("app.rs"), include_str!("sample.rs"), include_str!("system.rs"), include_str!("tray.rs"), include_str!("update.rs"),
+            include_str!("processes.rs"), include_str!("app/actions.rs"), include_str!("app/charts.rs"), include_str!("app/disk.rs"),
+            include_str!("app/logs.rs"), include_str!("app/performance.rs"), include_str!("app/processes.rs"), include_str!("app/services.rs"),
+        ] {
+            let code = code.split("#[cfg(test)]").next().unwrap();
+            for start in ["tr(\"", "trf(\"", "fact(\"", "alarm(\""] {
+                texts.extend(literals(code, start));
+            }
+            // Headings of tables and names of lines are translated by the functions that get them.
+            let lines: Vec<&str> = code.lines().collect();
+            for (i, l) in lines.iter().enumerate().filter(|(_, l)| ["table(", "chart(", "&[(\"", "[\""].iter().any(|m| l.contains(m)) && !l.contains("fn ")) {
+                let after = if l.trim_end().ends_with(',') { lines.get(i + 1).copied().unwrap_or("") } else { "" };
+                texts.extend([*l, after].iter().flat_map(|l| l.split('"').skip(1).step_by(2)).filter(|t| {
+                    !["Resguard", "ShowItems", "ManagedOOMMemoryPressureLimit"].contains(t) && t.starts_with(|c: char| c.is_uppercase()) && t.contains(|c: char| c.is_lowercase())
+                }).map(String::from));
+            }
+        }
+        texts.sort();
+        texts.dedup();
         assert!(texts.len() > 100, "the search found only {} texts", texts.len());
         let c = Config::default();
         texts.extend(c.metrics.0.iter().flat_map(|m| [m.name.clone(), m.label.clone()]));
@@ -119,6 +141,7 @@ mod tests {
         texts.extend(c.limits.presets.iter().map(|p| p.name.clone()));
         texts.extend(c.system.settings.iter().flat_map(|s| [s.name.clone(), s.help.clone()]));
         texts.extend(c.cleanup.actions.iter().flat_map(|a| [a.name.clone(), a.help.clone()]));
+        texts.extend(c.developer.kinds.iter().flat_map(|k| [k.name.clone(), k.help.clone()]));
         let missing: Vec<_> = texts.iter().filter(|t| map.get(*t).is_none_or(|v| v.is_empty())).collect();
         assert!(missing.is_empty(), "not translated: {missing:#?}");
         for (en, vi) in &map {

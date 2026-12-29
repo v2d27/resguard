@@ -1,0 +1,110 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Body, Hint, Strong, Line, Press, Action, Choice, Check } from "theme.slint";
+import { Api, Live } from "api.slint";
+
+export component FoldersPage inherits VerticalLayout {
+    in-out property <bool> sure;
+    spacing: 14px;
+    Hint { text: @tr("Finds folders like node_modules, .terraform, .terragrunt-cache and Python environments on all disks. The tools create them again when you need them."); font-size: 14px; }
+    HorizontalLayout {
+        spacing: 12px;
+        if Live.folders-state != 1: Action { text: Live.folders-state == 0 ? @tr("Look for folders") : @tr("Look again"); primary: Live.folders-state == 0; enabled: Live.folders-state != 3; clicked => { root.sure = false; Api.folders-find(); } }
+        if Live.folders-state == 1: Action { text: @tr("Stop"); clicked => { Api.folders-stop(); } }
+        Choice {
+            options: [@tr("Any age"), @tr("Unused for 30 days"), @tr("90 days"), @tr("1 year")]; current: Live.folders-age;
+            chosen(i) => { root.sure = false; Api.folders-age(i); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if Live.folders-state != 0: Hint { text: Live.folders-state == 1 ? Live.folders-now : Live.folders-total; overflow: elide; wrap: no-wrap; }
+    ListView {
+        vertical-stretch: 1;
+        for f in Live.folders: Rectangle {
+            height: f.header ? 55px : 43px;
+            background: press.has-hover ? Theme.hover : transparent;
+            Line { y: 0; }
+            press := Press {
+                enabled: f.header || !f.locked;
+                clicked => { if (f.header) { Api.folders-open(f.kind); } else { root.sure = false; Api.folders-choose(f.kind, f.item, f.chosen == 0); } }
+            }
+            HorizontalLayout {
+                padding-left: f.header ? 4px : 32px; padding-right: 14px; spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Check { state: f.chosen; label: f.name; enabled: !f.locked; toggled(v) => { root.sure = false; Api.folders-choose(f.kind, f.item, v); } }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1; alignment: center; spacing: 1px;
+                    Body { text: f.name; font-weight: f.header ? 600 : 400; overflow: elide; }
+                    Hint { text: f.detail; overflow: elide; wrap: no-wrap; }
+                }
+                Body { text: f.size; width: 90px; horizontal-alignment: right; font-weight: f.header ? 600 : 400; }
+                Body { text: !f.header ? "" : f.open ? "▴" : "▾"; width: 14px; color: Theme.soft; }
+            }
+        }
+    }
+    if Live.folders-state >= 2: HorizontalLayout {
+        spacing: 14px; padding-right: 14px;
+        Body { text: Live.folders-chosen; horizontal-stretch: 1; }
+        Action {
+            text: Live.folders-state == 3 ? @tr("Removing…") : root.sure ? @tr("Really remove for good?") : @tr("Remove chosen folders");
+            danger: root.sure; enabled: Live.folders-state == 2 && Live.folders-chosen != "";
+            clicked => { if (root.sure) { root.sure = false; Api.folders-remove(); } else { root.sure = true; } }
+        }
+    }
+}
+
+component SizeRow inherits Rectangle {
+    in property <string> name;
+    in property <string> size;
+    in property <float> share;
+    in property <bool> folder;
+    callback enter;
+    callback show;
+    height: 39px;
+    background: press.has-hover ? Theme.hover : transparent;
+    Line { y: 0; }
+    press := Press { enabled: root.folder; clicked => { root.enter(); } }
+    HorizontalLayout {
+        spacing: 14px; padding-right: 14px;
+        Body { text: root.name; horizontal-stretch: 1; overflow: elide; min-width: 0px; }
+        VerticalLayout {
+            alignment: center; width: 140px;
+            Rectangle {
+                height: 6px; background: Theme.trend-fill;
+                Rectangle { x: 0; width: parent.width * clamp(root.share, 0, 100) / 100; background: Theme.series(0); }
+            }
+        }
+        Body { text: root.size; width: 90px; horizontal-alignment: right; }
+        VerticalLayout { alignment: center; width: 130px; HorizontalLayout { alignment: end; Action { text: @tr("Show in Files"); quiet: true; clicked => { root.show(); } } } }
+    }
+}
+
+export component UsagePage inherits VerticalLayout {
+    spacing: 14px;
+    property <int> place;
+    HorizontalLayout {
+        spacing: 12px;
+        Choice { options: [@tr("My files"), @tr("Whole disk")]; current: root.place; chosen(i) => { root.place = i; } }
+        if Live.usage-state != 1: Action { text: @tr("Measure"); primary: Live.usage-state == 0; clicked => { Api.usage-measure(root.place); } }
+        if Live.usage-state == 1: Action { text: @tr("Stop"); clicked => { Api.folders-stop(); } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if Live.usage-state == 0: Hint { text: @tr("Shows which folders and files take the most space. Nothing is changed."); font-size: 14px; }
+    if Live.usage-state == 1: Hint { text: Live.usage-now; overflow: elide; wrap: no-wrap; }
+    if Live.usage-state == 2: HorizontalLayout {
+        spacing: 12px; padding-right: 14px;
+        Action { text: "‹  " + @tr("Up"); quiet: true; enabled: Live.usage-up; clicked => { Api.usage-enter(".."); } }
+        Body { text: Live.usage-path; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
+        Body { text: Live.usage-total; font-weight: 600; }
+    }
+    ListView {
+        vertical-stretch: 1;
+        for u in Live.usage-folders: SizeRow { name: u.name; size: u.size; share: u.share; folder: true; enter => { Api.usage-enter(u.path); } show => { Api.usage-show(u.path); } }
+    }
+    if Live.usage-state == 2: Strong { text: @tr("Largest files"); }
+    ListView {
+        vertical-stretch: 1;
+        for u in Live.usage-files: SizeRow { name: u.name; size: u.size; share: u.share; show => { Api.usage-show(u.path); } }
+    }
+}

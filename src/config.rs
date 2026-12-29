@@ -14,11 +14,17 @@ pub struct Config {
     pub system: System,
     pub cleanup: Cleanup,
     pub processes: Processes,
+    pub services: Services,
+    pub history: History,
+    pub actions: Actions,
+    pub developer: Developer,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct General {
+    /// Counts up when existing files need an addition, see `Config::upgrade`.
+    pub settings_version: u32,
     /// `auto` (same as Ubuntu), `en` or `vi`.
     pub language: String,
     /// Seconds between two measurements for the taskbar.
@@ -141,6 +147,8 @@ pub struct Metric {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub path: String,
     pub in_panel: bool,
+    #[serde(default = "yes")]
+    pub in_overview: bool,
     pub alert: bool,
     pub warn: f64,
     pub critical: f64,
@@ -251,6 +259,180 @@ pub struct Processes {
     pub protected: Vec<String>,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Services {
+    /// Never stopped from the window, because the desktop or the login would end. `*` allowed.
+    pub protected: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct History {
+    /// Write one line per minute to `~/.local/state/resguard/history`.
+    pub enabled: bool,
+    pub keep_days: u32,
+}
+
+/// What an automatic action looks at.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum When {
+    Memory,
+    Processor,
+    Swap,
+    /// One process alone, as a share of the computer.
+    ProcessMemory,
+    ProcessProcessor,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum What {
+    /// Ask the process to end.
+    End,
+    /// Ask first, force it when it does not react.
+    Force,
+    /// Stop it without ending it; it can be continued on the Processes page.
+    Pause,
+    Tell,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Actions {
+    pub rules: Vec<ActionRule>,
+    /// Time to press "Keep it running" before anything happens.
+    pub countdown_secs: u64,
+    /// Pause between two actions, so that one can take effect.
+    pub rest_secs: u64,
+    /// "Keep it running" is respected this long.
+    pub keep_minutes: u64,
+    /// Never touched, in addition to `processes.protected`. `*` allowed.
+    pub never: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ActionRule {
+    pub enabled: bool,
+    pub when: When,
+    pub percent: f64,
+    pub for_secs: u64,
+    pub what: What,
+    /// Only these programs, `*` allowed. Empty: the one that uses the most.
+    #[serde(default)]
+    pub programs: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Developer {
+    pub kinds: Vec<FolderKind>,
+    /// Folders that are not searched, `~` allowed.
+    pub skip: Vec<String>,
+}
+
+/// Folders that a tool creates again.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FolderKind {
+    pub name: String,
+    pub help: String,
+    pub folders: Vec<String>,
+    /// One of these must stand beside the folder, `*` allowed. Empty: not checked.
+    #[serde(default)]
+    pub beside: Vec<String>,
+    /// One of these must be in the folder. Empty: not checked.
+    #[serde(default)]
+    pub inside: Vec<String>,
+    /// Without one of these beside it nobody knows what to install again; then it is not chosen by itself.
+    #[serde(default)]
+    pub recipe: Vec<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn strings(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+impl Default for Services {
+    fn default() -> Self {
+        Self {
+            protected: strings(&[
+                "dbus*", "systemd-*", "user@*", "user-runtime-dir@*", "gdm*", "polkit*", "accounts-daemon*", "org.gnome.*",
+                "gnome-*", "pipewire*", "wireplumber*", "xdg-*", "gvfs*", "at-spi*", "NetworkManager.service", "resguard*",
+            ]),
+        }
+    }
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self { enabled: true, keep_days: 30 }
+    }
+}
+
+impl ActionRule {
+    pub fn new(when: When, percent: f64, for_secs: u64) -> Self {
+        Self { enabled: false, when, percent, for_secs, what: What::End, programs: vec![] }
+    }
+}
+
+impl Default for Actions {
+    fn default() -> Self {
+        Self {
+            rules: vec![
+                ActionRule::new(When::Memory, 95.0, 20),
+                ActionRule::new(When::ProcessMemory, 50.0, 60),
+                ActionRule::new(When::ProcessProcessor, 70.0, 600),
+            ],
+            countdown_secs: 10,
+            rest_secs: 30,
+            keep_minutes: 30,
+            never: vec![],
+        }
+    }
+}
+
+impl Default for Developer {
+    fn default() -> Self {
+        let k = |name: &str, help: &str, folders: &[&str], beside: &[&str], inside: &[&str], recipe: &[&str]| FolderKind {
+            name: name.into(),
+            help: help.into(),
+            folders: strings(folders),
+            beside: strings(beside),
+            inside: strings(inside),
+            recipe: strings(recipe),
+        };
+        Self {
+            kinds: vec![
+                k("Node.js packages", "Folder node_modules. Comes back with npm install.",
+                    &["node_modules", "bower_components"], &["package.json", "bower.json"], &[], &[]),
+                k("Terraform", "Folder .terraform: providers and modules. Comes back with terraform init.",
+                    &[".terraform"], &[], &["providers", "modules", "plugins", "terraform.tfstate"], &[]),
+                k("Terragrunt", "Folder .terragrunt-cache. Comes back with the next terragrunt command.",
+                    &[".terragrunt-cache"], &[], &[], &[]),
+                k("Python environments", "Folders venv and .venv with installed packages. Comes back with pip install.",
+                    &["venv", ".venv", "env", ".env"], &[], &["pyvenv.cfg"],
+                    &["requirements*.txt", "pyproject.toml", "Pipfile", "setup.py", "setup.cfg", "poetry.lock", "uv.lock", "environment.y*ml"]),
+                k("Python cache files", "Made by Python and its test tools, and made again when needed.",
+                    &["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".nox"], &[], &[], &[]),
+                k("Rust builds", "Folder target. Comes back with cargo build.",
+                    &["target"], &["Cargo.toml"], &[], &[]),
+                k("Java and Android builds", "Folders target, build and .gradle of a project. Come back with the next build.",
+                    &["target", "build", ".gradle"], &["pom.xml", "build.gradle", "build.gradle.kts"], &[], &[]),
+                k("Web build caches", "Made by tools like Next.js, Nuxt, Angular and Turborepo.",
+                    &[".next", ".nuxt", ".svelte-kit", ".angular", ".turbo", ".parcel-cache"], &[], &[], &[]),
+                k("Cloud deployment builds", "Made by AWS CDK, AWS SAM and Serverless.",
+                    &["cdk.out", ".aws-sam", ".serverless"], &[], &[], &[]),
+            ],
+            skip: vec![],
+        }
+    }
+}
+
 impl Default for Processes {
     fn default() -> Self {
         let protected = [
@@ -285,6 +467,7 @@ impl Default for General {
             ("gnome-terminal-server", "Terminal windows"),
         ];
         Self {
+            settings_version: Config::SETTINGS_VERSION,
             language: "auto".into(),
             refresh_secs: 3.0,
             window_refresh_secs: 2.0,
@@ -348,6 +531,7 @@ impl Default for Metrics {
             name: name.into(),
             path: path.into(),
             in_panel,
+            in_overview: true,
             alert: true,
             warn,
             critical,
@@ -474,14 +658,43 @@ impl Default for Cleanup {
                     &["~/.npm/_cacache"], "npm cache clean --force"),
                 a("Python downloads", "Packages kept by pip. They are downloaded again when needed.",
                     &["~/.cache/pip"], "python3 -m pip cache purge"),
+                a("Yarn, pnpm and Bun downloads", "Packages kept by these tools. They are downloaded again when needed.",
+                    &["~/.cache/yarn", "~/.local/share/pnpm/store", "~/.bun/install/cache"],
+                    "rm -rf -- \"$HOME/.cache/yarn\" \"$HOME/.local/share/pnpm/store\" \"$HOME/.bun/install/cache\""),
+                a("uv and Poetry downloads", "Python packages kept by these tools. They are downloaded again when needed.",
+                    &["~/.cache/uv", "~/.cache/pypoetry/cache", "~/.cache/pypoetry/artifacts"],
+                    "rm -rf -- \"$HOME/.cache/uv\" \"$HOME/.cache/pypoetry/cache\" \"$HOME/.cache/pypoetry/artifacts\""),
+                a("Go downloads and builds", "Modules and build results kept by Go. They come back with the next build.",
+                    &["~/go/pkg/mod", "~/.cache/go-build"], "go clean -modcache -cache"),
+                a("Rust downloads", "Packages kept by Cargo. They are downloaded again when needed.",
+                    &["~/.cargo/registry/cache", "~/.cargo/registry/src"],
+                    "rm -rf -- \"$HOME/.cargo/registry/cache\" \"$HOME/.cargo/registry/src\""),
+                a("Gradle downloads", "Packages kept by Gradle. They are downloaded again when needed.",
+                    &["~/.gradle/caches"], "rm -rf -- \"$HOME/.gradle/caches\""),
                 a("Unused Docker layers", "Removes image layers without a name that no container uses.",
                     &[], "docker image prune -f"),
+                a("Docker build cache", "Steps kept from building images. The next build takes longer.",
+                    &[], "docker builder prune -f"),
             ],
         }
     }
 }
 
 impl Config {
+    const SETTINGS_VERSION: u32 = 1;
+
+    /// The file holds complete lists, so new entries must be added to files of older versions.
+    fn upgrade(&mut self) {
+        if self.general.settings_version < 1 {
+            for new in Cleanup::default().actions {
+                if !self.cleanup.actions.iter().any(|a| a.name == new.name) {
+                    self.cleanup.actions.push(new);
+                }
+            }
+        }
+        self.general.settings_version = Self::SETTINGS_VERSION;
+    }
+
     pub fn path() -> PathBuf {
         if let Some(p) = std::env::var_os("RESGUARD_CONFIG") {
             return p.into();
@@ -493,7 +706,13 @@ impl Config {
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
+        let raw: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
+        let known = raw.get("general").and_then(|g| g.get("settings_version")).is_some();
         let mut c: Self = toml::from_str(text).map_err(|e| e.to_string())?;
+        if !known {
+            c.general.settings_version = 0;
+        }
+        c.upgrade();
         c.fix();
         Ok(c)
     }
@@ -541,6 +760,12 @@ impl Config {
         for r in &mut self.limits.rules {
             r.fix();
         }
+        self.history.keep_days = self.history.keep_days.clamp(1, 3650);
+        self.actions.rest_secs = self.actions.rest_secs.max(5);
+        for r in &mut self.actions.rules {
+            r.percent = if r.percent.is_finite() { r.percent.clamp(10.0, 100.0) } else { 100.0 };
+            r.for_secs = r.for_secs.clamp(5, 86400);
+        }
     }
 }
 
@@ -584,7 +809,20 @@ mod tests {
     }
 
     #[test]
-    fn limits_are_off_by_default() {
+    fn older_files_get_new_clean_up_entries_once() {
+        let old = "[general]\nlanguage='en'\n[[cleanup.actions]]\nname='Trash'\nhelp=''\ncommand='mine'\n";
+        let c = Config::parse(old).unwrap();
+        assert_eq!(c.cleanup.actions[0].command, "mine", "own changes are kept");
+        assert_eq!(c.cleanup.actions.len(), Cleanup::default().actions.len());
+        let mut c = c;
+        c.cleanup.actions.truncate(1);
+        let again = Config::parse(&toml::to_string_pretty(&c).unwrap()).unwrap();
+        assert_eq!(again.cleanup.actions.len(), 1, "removed entries do not come back");
+    }
+
+    #[test]
+    fn limits_and_actions_are_off_by_default() {
+        assert!(Config::default().actions.rules.iter().all(|r| !r.enabled));
         assert!(Config::default().limits.rules.iter().all(|r| !r.enabled));
     }
 }

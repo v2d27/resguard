@@ -1,0 +1,206 @@
+export struct MetricView {
+    name: string, label: string, percent: float, percent-text: string, value-text: string,
+    level: int, level-text: string, warn: float, critical: float, in-panel: bool, in-overview: bool, alert: bool,
+    // -1 where nothing was measured
+    history: [float],
+}
+export struct AppView { name: string, memory: string, cpu: string, share: float, closable: bool }
+export struct RuleView {
+    name: string, help: string, enabled: bool,
+    cpu: float, soft: float, hard: float, swap: float, priority: float,
+}
+export struct SettingView {
+    name: string, help: string, unit: string, current: string, value: int, recommended: int, minimum: int, maximum: int,
+}
+export struct CleanView { name: string, help: string, size: string, state: string, busy: bool }
+
+export struct ProcessView {
+    pid: int, name: string, detail: string, memory: string, cpu: string, reason: string,
+    // 0 running, 1 asked to end, 2 did not react
+    state: int, protected: bool,
+    // Steps to the right in the tree
+    depth: int,
+}
+
+export struct Fact { name: string, value: string, level: int }
+export struct Group { heading: string, help: string, facts: [Fact] }
+export struct Series { name: string, now: string, values: [float] }
+export struct ChartView {
+    id: int, heading: string, note: string, series: [Series],
+    // Highest value of the axis, and the texts beside it
+    top: float, top-text: string, middle-text: string,
+    // 0: no such line
+    warn: float, critical: float,
+    from: string, to: string,
+}
+export struct VolumeView { name: string, detail: string, value: string, percent: float, level: int, note: string }
+export struct Cells { a: string, b: string, c: string, d: string }
+export struct Table { heading: string, help: string, head: Cells, rows: [Cells] }
+export struct ServiceView {
+    name: string, about: string, user: bool, state: string, level: int, memory: string, cpu: string, at-start: string,
+    running: bool, enabled: bool, can-enable: bool, can-reload: bool, protected: bool,
+}
+export struct LogView { time: string, level: int, level-text: string, source: string, message: string, count: string }
+export struct RuleRow {
+    enabled: bool, title: string, when: int, percent: float, for-secs: int, what: int, programs: string, now: string,
+}
+export struct EventView { time: string, level: int, kind: string, text: string }
+// One line of the list of folders: a kind, or a folder of the kind above it.
+export struct FolderRow {
+    header: bool, kind: int, item: int, name: string, detail: string, size: string,
+    // 0 not chosen, 1 a part, 2 chosen
+    chosen: int, locked: bool, open: bool,
+}
+export struct UsageRow { name: string, path: string, size: string, share: float, folder: bool }
+
+export global Api {
+    callback end-process(int, bool);
+    callback find-process(string);
+    callback sort-processes(int);
+    callback choose-format(int);
+    callback close-app(string);
+    callback rule-enable(int, bool);
+    // rule, field, value -> value that was accepted
+    callback rule-set(int, string, float) -> float;
+    pure callback rule-text(string, float) -> string;
+    callback preset(int);
+    callback metric-panel(int, bool);
+    callback metric-alert(int, bool);
+    callback metric-level(int, bool, float) -> float;
+    callback option(string, int);
+    callback test-warning();
+    callback system-value(int, int);
+    callback system-recommended();
+    callback system-apply();
+    callback system-undo();
+    callback clean(int);
+    callback upgrade();
+    callback open-config();
+    callback reset-config();
+    callback tab-opened(int);
+
+    // Outline of a line (or the area below it) for values, width, height and highest value.
+    pure callback outline([float], float, float, float, bool) -> string;
+    // Time and values of one point: chart, position
+    pure callback point(int, int) -> string;
+    callback performance(int, int);
+    callback test-connection();
+    callback export-history(bool);
+
+    callback process-scope(int);
+    callback process-tree(int);
+    callback process-more();
+    callback process-open(int);
+    // what, value
+    callback process-do(string, int);
+    callback export-processes();
+
+    callback services-filter(int, int, string);
+    callback service-open(string, bool);
+    callback service-do(string);
+    callback service-part(int);
+
+    // hours, severity, source, text
+    callback logs-filter(int, int, int, string);
+    callback logs-read(bool);
+    callback logs-live(bool);
+    callback logs-repeated(bool);
+    callback logs-export();
+
+    callback action-enable(int, bool);
+    callback action-set(int, string, int);
+    callback action-programs(int, string);
+    callback action-never(string);
+    callback action-add();
+    callback action-remove(int);
+    callback events-clear();
+
+    callback folders-find();
+    callback folders-stop();
+    callback folders-open(int);
+    callback folders-choose(int, int, bool);
+    callback folders-age(int);
+    callback folders-remove();
+
+    callback usage-measure(int);
+    callback usage-enter(string);
+    callback usage-show(string);
+}
+
+// What the newer pages show.
+export global Live {
+    in property <[Fact]> computer;
+    in property <int> failed-services;
+    in property <int> warnings-now;
+
+    // 0 processor, 1 memory, 2 disks, 3 network
+    in-out property <int> part;
+    in-out property <int> range;
+    in property <[ChartView]> charts;
+    in property <[float]> cores;
+    in property <[Group]> groups;
+    in property <[VolumeView]> volumes;
+    in property <[Table]> tables;
+    in property <bool> testing;
+    in property <[Fact]> test-result;
+
+    in property <int> process-scope;
+    in property <int> process-tree;
+    in property <string> process-count;
+    in property <bool> process-more;
+    // 0: the list is shown
+    in-out property <int> process-open;
+    in property <ProcessView> process;
+    in property <[Fact]> process-facts;
+    in property <[ChartView]> process-charts;
+    in property <[Table]> process-tables;
+    in property <string> process-command;
+    in property <bool> process-paused;
+    in property <int> process-nice;
+    in property <int> process-cores;
+    in property <int> cores-max: 1;
+    in property <[string]> signals;
+
+    in property <[ServiceView]> services;
+    in property <string> services-count;
+    in property <bool> services-loading;
+    in-out property <bool> service-open;
+    in property <ServiceView> service;
+    in property <[Fact]> service-facts;
+    in property <int> service-part;
+    in property <string> service-text;
+    in property <bool> service-busy;
+
+    in property <[LogView]> logs;
+    in property <string> logs-count;
+    in property <bool> logs-loading;
+    in property <bool> logs-locked;
+    in property <bool> logs-live;
+    in property <bool> logs-repeated;
+
+    in property <[RuleRow]> rules;
+    in property <string> never;
+    in property <int> countdown;
+    in property <int> rest;
+    in property <[EventView]> events;
+
+    in property <[FolderRow]> folders;
+    // 0 nothing yet, 1 searching, 2 done, 3 removing
+    in property <int> folders-state;
+    in property <string> folders-now;
+    in property <string> folders-total;
+    in property <string> folders-chosen;
+    in property <int> folders-age;
+
+    in property <int> usage-state;
+    in property <string> usage-now;
+    in property <string> usage-path;
+    in property <string> usage-total;
+    in property <bool> usage-up;
+    in property <[UsageRow]> usage-folders;
+    in property <[UsageRow]> usage-files;
+
+    in property <bool> history-on;
+    in property <int> history-days;
+}
+

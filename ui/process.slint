@@ -1,0 +1,66 @@
+import { SpinBox, ComboBox } from "std-widgets.slint";
+import { Theme, Body, Hint, Strong, Section, Action, Choice, Back } from "theme.slint";
+import { Api, Live } from "api.slint";
+import { Page, Facts, TableView } from "widgets.slint";
+import { Chart } from "chart.slint";
+
+export component ProcessPage inherits Page {
+    in-out property <bool> confirm-end;
+    callback copy(string);
+    property <int> signal;
+    heading: Live.process.name;
+    intro: Live.process.detail;
+    Back { text: @tr("All processes"); clicked => { Live.process-open = 0; Api.process-open(0); } }
+    if Live.process.reason != "": Hint { text: Live.process.reason; color: Theme.warn; font-size: 14px; }
+    if !Live.process.protected: HorizontalLayout {
+        spacing: 10px; alignment: start;
+        Action {
+            danger: root.confirm-end || Live.process.state == 2; enabled: Live.process.state != 1;
+            text: Live.process.state == 1 ? @tr("Ending…") : Live.process.state == 2 ? @tr("Force to end") : root.confirm-end ? @tr("Really end?") : @tr("End");
+            clicked => {
+                if (Live.process.state == 2) { Api.end-process(Live.process.pid, true); }
+                else if (root.confirm-end) { root.confirm-end = false; Api.end-process(Live.process.pid, false); }
+                else { root.confirm-end = true; }
+            }
+        }
+        Action { text: Live.process-paused ? @tr("Continue") : @tr("Pause"); clicked => { Api.process-do(Live.process-paused ? "continue" : "pause", 0); } }
+        Action { text: @tr("Copy details"); clicked => { root.copy(Live.process-command); } }
+    }
+    for c in Live.process-charts: Chart { c: c; plot: 110px; }
+    Section { Facts { facts: Live.process-facts; } }
+    if !Live.process.protected: Section {
+        heading: @tr("Control");
+        HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1; alignment: center; spacing: 2px;
+                Body { text: @tr("Priority"); font-weight: 500; }
+                Hint { text: @tr("Ubuntu only lets you go down. Going up again needs an administrator."); }
+            }
+            Choice {
+                options: [@tr("Normal"), @tr("Low"), @tr("Lowest")]; current: Live.process-nice >= 19 ? 2 : Live.process-nice > 0 ? 1 : 0;
+                chosen(i) => { Api.process-do("nice", i == 2 ? 19 : i == 1 ? 10 : 0); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1; alignment: center; spacing: 2px;
+                Body { text: @tr("Processor cores it may use"); font-weight: 500; }
+                Hint { text: @tr("Fewer cores leave more for other programs."); }
+            }
+            SpinBox { width: 120px; minimum: 1; maximum: Live.cores-max; value: Live.process-cores; edited(v) => { Api.process-do("cores", v); } }
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1; alignment: center; spacing: 2px;
+                Body { text: @tr("Send a signal"); font-weight: 500; }
+                Hint { text: @tr("For developers. Some programs load their settings again with HUP."); }
+            }
+            ComboBox { width: 110px; model: Live.signals; current-index <=> root.signal; }
+            VerticalLayout { alignment: center; Action { text: @tr("Send"); clicked => { Api.process-do("signal", root.signal); } } }
+        }
+    }
+    for t in Live.process-tables: TableView { t: t; }
+}

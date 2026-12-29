@@ -1,16 +1,17 @@
 # Resguard
 
 See processor, memory and disk use in the Ubuntu taskbar, get a warning before the computer gets stuck,
-and limit or end the apps that take too much. In English and Vietnamese.
+end or limit what takes too much, and clean up what developer tools leave behind. In English and Vietnamese.
 
 ![Resguard in the taskbar](docs/images/taskbar.png)
 
 | Dark | Light |
 |---|---|
 | ![Overview, dark](docs/images/overview-dark.png) | ![Overview, light](docs/images/overview-light.png) |
+| ![Performance, dark](docs/images/performance-dark.png) | ![Performance, light](docs/images/performance-light.png) |
 | ![Processes, dark](docs/images/processes-dark.png) | ![Processes, light](docs/images/processes-light.png) |
-| ![Limits, dark](docs/images/limits-dark.png) | ![Limits, light](docs/images/limits-light.png) |
-| ![Settings, dark](docs/images/settings-dark.png) | ![Settings, light](docs/images/settings-light.png) |
+| ![Developer folders, dark](docs/images/developer-folders-dark.png) | ![Developer folders, light](docs/images/developer-folders-light.png) |
+| ![Automatic actions, dark](docs/images/actions-dark.png) | ![Automatic actions, light](docs/images/actions-light.png) |
 
 The pictures of the window show made-up data.
 
@@ -36,7 +37,15 @@ curl -fsSL https://github.com/v2d27/resguard/releases/latest/download/install.sh
 - **Right click** opens the menu, and from there the window.
 - 🟠 means high, 🔴 means critical.
 
-- **Processes** ends what takes too much. **Limits** keeps apps within bounds; they are off until you switch them on.
-- **Settings**, at the bottom of the sidebar, has the theme, the language and the settings of Ubuntu itself.
+| Page | For |
+|---|---|
+| **Performance** | Charts of processor, memory, disks and network, now or up to 30 days back |
+| **Processes**, **Services**, **Logs** | See what runs, end or restart it, find out what went wrong |
+| **Limits** | Keep apps within bounds |
+| **Automatic actions** | End or pause a process by itself when usage stays too high, after a countdown you can stop |
+| **Free disk space** | Remove `node_modules`, `.terraform`, `.terragrunt-cache`, Python environments, caches; find the largest files |
+| **Settings** | Theme, language, and the settings of Ubuntu itself |
 
-More: [all settings, commands and building from source](docs/reference.md) · License: [GPL-3.0](LICENSE)
+Limits and automatic actions are off until you switch them on. Nothing is removed until you confirm.
+
+More: [all settings, commands and building from source](docs/reference.md) · [What is planned](docs/roadmap.md) · License: [GPL-3.0](LICENSE)

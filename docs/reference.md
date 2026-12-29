@@ -21,14 +21,74 @@ therefore adds a small GNOME extension (`packaging/gnome-extension`) that sends 
 GNOME loads it at the next login; without it both buttons open the menu. The usage text is drawn by GNOME,
 the window and the warning tooltip by Slint.
 
-The menu also sets how often usage is measured (1 to 60 seconds) and pauses the warnings.
+The menu opens the most used pages, pauses the warnings, sets how often usage is measured (1 to 60 seconds) and
+switches the format.
+
+## Performance
+
+Charts for the processor, memory, disks and network. "Live" shows the last minutes; the other choices show stored
+measurements of up to 30 days. Move the mouse over a chart to read the values. Dashed lines are the warning and the
+critical level from the Warnings page.
+
+- **Stored measurements:** one line per minute in `~/.local/state/resguard/history`, about 5 MB for 30 days, only on
+  this computer. Settings > General sets the number of days or switches it off, and saves everything as CSV or JSON.
+- **Disks** also shows the health of a disk, when it will be full (from the last weeks), and deleted files that a
+  program still holds open.
+- **Network > Test the connection** asks your router and `connectivity-check.ubuntu.com` for an answer and looks up
+  its name. It only runs when you press the button.
 
 ## Processes
 
 "Suggested to end" lists processes with a reason: much memory, busy for a long time, or left behind by a
 terminal command. While memory or the processor is over its warning level, the biggest ones are always listed.
 "End" asks the process to stop; when it does not react within 5 seconds the button changes to "Force to end".
-Processes that the desktop needs are protected. Only your own processes are shown.
+Processes that the desktop needs are protected. Processes of other users can be seen, but not changed.
+
+Click a name for the details: open files, connections, a chart, and controls to pause it, send a signal, lower its
+priority or give it fewer processor cores. Of its environment only the names are shown, because the values are often
+passwords.
+
+## Services
+
+Start, stop or restart background services, or choose whether they start with Ubuntu. Services of the computer need an
+administrator password, your own do not. Services that the desktop or the login needs cannot be stopped here
+(`services.protected`).
+
+## Logs
+
+Ubuntu only lets members of the group `adm` read the log of the whole computer. For everybody else, "Read with password"
+reads it once. "Repeated only" counts messages that come again and again. "Save" writes what is shown to a file.
+
+## Automatic actions
+
+Each action has a value to watch, a level, how long it must stay above it, and what to do then: end the process, end it
+and force it if needed, pause it, or only tell you. All of them are off at first.
+
+- Before anything happens, a window counts down (10 seconds). "Keep it running" leaves that process alone for
+  30 minutes. When the window cannot be shown, nothing is done.
+- The process that uses the most is chosen, or only programs you name.
+- Never chosen: processes of other users, of the desktop, Resguard itself, and names under "Never touch these programs".
+- Levels for one process are a share of the whole computer: 50% of the processor is half of all cores.
+- Everything that was done is listed under Warnings > History.
+
+## Free disk space
+
+**Clean up** empties caches with the commands in the settings file.
+
+**Developer folders** looks for folders that a tool creates again, on all disks of the computer: Node.js packages,
+Terraform, Terragrunt, Python environments and cache files, builds of Rust, Java, Android, web tools and cloud
+deployments. Not searched: hidden folders directly in your home, snaps, network drives and folders of other users.
+These are found but cannot be chosen:
+
+- folders that a program is using now,
+- folders with files that belong to a git project,
+- `.terragrunt-cache` with a Terraform state in it, because the state would be lost.
+
+A Python environment without a list of packages beside it is marked and never chosen together with the others. Every
+folder is checked again right before it is removed, and removed for good, not into the trash. The chosen Terraform
+workspace is kept.
+
+**Largest files** shows what takes the most space and changes nothing.
 
 ## Limits
 
@@ -58,6 +118,10 @@ immediately. A file with a mistake is reported and not overwritten.
 | `system` | offered Ubuntu settings, only `vm.*`, log size and memory pressure |
 | `processes` | when a process is suggested, protected names, time until "Force to end" |
 | `cleanup` | clean-up commands, they run as your user |
+| `actions` | automatic actions, countdown, rest between two actions, minutes for "Keep it running", programs never touched |
+| `developer` | `kinds`: names of the folders and what must stand beside or in them; `skip`: folders not searched |
+| `services` | services that cannot be stopped |
+| `history` | stored measurements: on or off, days to keep |
 
 Unit names of running apps: `systemctl --user list-units --type=scope,slice`
 
@@ -70,8 +134,9 @@ a release number is never offered an upgrade. The time of the last check is in `
 
 ## Own use of resources
 
-Without the window: well under 1% of one processor core and about 25 MB of memory. Apps and processes are
-only examined while their page is open or a warning is due, and the menu is only filled when it opens.
+Without the window: well under 1% of one processor core and about 25 MB of memory; with the Performance page open about
+1% of one core. Apps, processes, services and logs are only examined while their page is open, a warning is due or an
+automatic action is on. Searching for folders runs with the lowest priority.
 
 Texts are in `translations/vi/LC_MESSAGES/resguard.po`; a test checks that none is missing.
 

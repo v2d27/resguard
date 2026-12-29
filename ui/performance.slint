@@ -1,0 +1,72 @@
+import { Theme, Body, Hint, Strong, Line, Section, Action, Choice, Tabs } from "theme.slint";
+import { Api, Live } from "api.slint";
+import { Page, Facts, TableView } from "widgets.slint";
+import { Chart } from "chart.slint";
+
+export component PerformancePage inherits Page {
+    heading: @tr("Performance");
+    Tabs {
+        options: [@tr("Processor"), @tr("Memory"), @tr("Disks"), @tr("Network")]; current: Live.part;
+        chosen(i) => { Live.part = i; Api.performance(i, Live.range); }
+    }
+    HorizontalLayout {
+        alignment: start;
+        Choice {
+            options: [@tr("Live"), @tr("1 hour"), @tr("24 hours"), @tr("7 days"), @tr("30 days")]; current: Live.range;
+            chosen(i) => { Live.range = i; Api.performance(Live.part, i); }
+        }
+    }
+    for c in Live.charts: Chart { c: c; }
+    if Live.cores.length > 0: Section {
+        heading: @tr("Every core");
+        Rectangle {
+            property <int> columns: 4;
+            height: ceil(Live.cores.length / self.columns) * 30px;
+            for v[i] in Live.cores: HorizontalLayout {
+                x: mod(i, parent.columns) * parent.width / parent.columns; y: floor(i / parent.columns) * 30px;
+                width: parent.width / parent.columns - 20px; height: 24px; spacing: 8px;
+                Hint { text: i + 1; width: 20px; vertical-alignment: center; }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 8px; background: Theme.trend-fill;
+                        Rectangle { x: 0; width: parent.width * clamp(v, 0, 100) / 100; background: Theme.series(0); }
+                    }
+                }
+                Hint { text: round(v) + "%"; width: 38px; horizontal-alignment: right; vertical-alignment: center; color: Theme.text; }
+            }
+        }
+    }
+    if Live.volumes.length > 0: Section {
+        heading: @tr("Space");
+        for v in Live.volumes: VerticalLayout {
+            spacing: 5px;
+            HorizontalLayout {
+                spacing: 14px;
+                Body { text: v.name; font-weight: 600; }
+                Hint { text: v.detail; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; wrap: no-wrap; }
+                Body { text: v.value; color: v.level > 0 ? Theme.level(v.level) : Theme.text; }
+            }
+            Rectangle {
+                height: 8px; background: Theme.trend-fill;
+                Rectangle { x: 0; width: parent.width * clamp(v.percent, 0, 100) / 100; background: v.level > 0 ? Theme.level(v.level) : Theme.series(0); }
+            }
+            if v.note != "": Hint { text: v.note; color: v.level > 0 ? Theme.level(v.level) : Theme.soft; }
+        }
+    }
+    for g in Live.groups: Section {
+        heading: g.heading;
+        if g.help != "": Hint { text: g.help; }
+        Facts { facts: g.facts; }
+    }
+    if Live.part == 3: Section {
+        heading: @tr("Connection test");
+        Hint { text: @tr("Asks your router and one server on the internet for an answer, and looks up a name."); }
+        HorizontalLayout {
+            alignment: start;
+            Action { text: Live.testing ? @tr("Testing…") : @tr("Test the connection"); enabled: !Live.testing; clicked => { Api.test-connection(); } }
+        }
+        if Live.test-result.length > 0: Facts { facts: Live.test-result; }
+    }
+    for t in Live.tables: TableView { t: t; }
+}

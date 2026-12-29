@@ -1,0 +1,163 @@
+import { Theme, Body, Hint, Strong, Line } from "theme.slint";
+import { Api, ChartView, MetricView } from "api.slint";
+
+// A short piece of the line beside its name.
+component Key inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> now;
+    in property <color> ink;
+    in property <bool> dashed;
+    spacing: 7px; horizontal-stretch: 0;
+    Rectangle {
+        width: 18px;
+        if !root.dashed: Rectangle { height: 3px; border-radius: 1.5px; background: root.ink; }
+        if root.dashed: Rectangle { x: 0; width: 7px; height: 2px; background: root.ink; }
+        if root.dashed: Rectangle { x: 11px; width: 7px; height: 2px; background: root.ink; }
+    }
+    Hint { text: root.name; vertical-alignment: center; wrap: no-wrap; overflow: elide; min-width: 30px; }
+    if root.now != "": Body { text: root.now; font-weight: 600; }
+}
+
+// A level as a dashed line.
+component Level inherits Rectangle {
+    in property <color> ink;
+    height: 1px;
+    for i in floor(root.width / 10px): Rectangle { x: i * 10px; width: 6px; background: root.ink; }
+}
+
+component Curve inherits Rectangle {
+    in property <[float]> values;
+    in property <float> top: 100;
+    in property <color> ink;
+    in property <bool> filled;
+    if root.filled: Path {
+        viewbox-width: root.width / 1px; viewbox-height: root.height / 1px;
+        width: 100%; height: 100%;
+        commands: Api.outline(root.values, root.width / 1px, root.height / 1px, root.top, true);
+        fill: root.ink.with-alpha(16%); stroke-width: 0px;
+    }
+    // Slint makes a path smaller by the width of its line; with this frame it keeps its size.
+    Path {
+        viewbox-width: root.width / 1px; viewbox-height: root.height / 1px;
+        x: -1px; y: -1px; width: root.width + 2px; height: root.height + 2px;
+        commands: Api.outline(root.values, root.width / 1px, root.height / 1px, root.top, false);
+        stroke: root.ink; stroke-width: 2px;
+    }
+}
+
+// Shows time and values of the point under the mouse.
+component Pointer inherits TouchArea {
+    in property <int> chart;
+    in property <int> points;
+    property <int> at: clamp(round(self.mouse-x / self.width * (root.points - 1)), 0, root.points - 1);
+    property <string> text: self.has-hover && root.points > 1 ? Api.point(root.chart, root.at) : "";
+    property <length> px: root.points > 1 ? root.width * root.at / (root.points - 1) : 0px;
+    if root.text != "": Rectangle { x: root.px - 0.5px; width: 1px; height: 100%; background: Theme.soft; }
+    if root.text != "": Rectangle {
+        x: root.px + 12px + self.width > root.width ? root.px - 12px - self.width : root.px + 12px;
+        y: (root.height - self.height) / 2;
+        width: label.preferred-width + 20px; height: label.preferred-height + 12px;
+        border-radius: 4px; background: Theme.text;
+        label := Text { text: root.text; color: Theme.bg; font-size: 13px; }
+    }
+}
+
+component Plot inherits Rectangle {
+    in property <float> top: 100;
+    in property <float> warn;
+    in property <float> critical;
+    Rectangle { y: 0; height: 1px; background: Theme.line; }
+    Rectangle { y: root.height / 2; height: 1px; background: Theme.line; }
+    Rectangle { y: root.height - 1px; height: 1px; background: Theme.edge; }
+    if root.warn > 0: Level { y: floor(root.height * (1 - root.warn / root.top) / 1px) * 1px; ink: Theme.warn; }
+    if root.critical > 0 && root.critical != root.warn: Level { y: floor(root.height * (1 - root.critical / root.top) / 1px) * 1px; ink: Theme.critical; }
+    @children
+}
+
+component Scale inherits Rectangle {
+    in property <string> top;
+    in property <string> middle;
+    in property <string> bottom: "0";
+    in property <length> plot;
+    for t[i] in [root.top, root.middle, root.bottom]: Hint {
+        text: t; font-size: 12px; height: 14px; y: root.plot * i / 2 - 7px; width: 100%; horizontal-alignment: right; vertical-alignment: center;
+    }
+}
+
+// Chart with heading, legend, scale and time.
+export component Chart inherits VerticalLayout {
+    in property <ChartView> c;
+    in property <length> plot: 150px;
+    spacing: 10px;
+    Strong { text: root.c.heading; }
+    // On its own line, so that it fits into the smallest window too.
+    HorizontalLayout {
+        spacing: 16px; alignment: start;
+        for s[i] in root.c.series: Key { name: s.name; now: s.now; ink: Theme.series(i); }
+        if root.c.warn > 0: Key { name: @tr("Warning"); ink: Theme.warn; dashed: true; }
+        if root.c.critical > 0: Key { name: @tr("Critical"); ink: Theme.critical; dashed: true; }
+    }
+    HorizontalLayout {
+        spacing: 10px; height: root.plot + 6px; padding-top: 6px;
+        Scale { width: 62px; plot: root.plot; top: root.c.top-text; middle: root.c.middle-text; }
+        Plot {
+            top: root.c.top; warn: root.c.warn; critical: root.c.critical;
+            for s[i] in root.c.series: Curve { values: s.values; top: root.c.top; ink: Theme.series(i); filled: root.c.series.length == 1; }
+            Pointer { chart: root.c.id; points: root.c.series.length > 0 ? root.c.series[0].values.length : 0; }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 72px;
+        Hint { text: root.c.from; font-size: 12px; }
+        Hint { text: root.c.note; horizontal-alignment: center; horizontal-stretch: 1; }
+        Hint { text: root.c.to; font-size: 12px; horizontal-alignment: right; }
+    }
+}
+
+// The overview: one row for every value, all with the same time and the same legend.
+export component LaneLegend inherits HorizontalLayout {
+    spacing: 16px; alignment: start;
+    Key { name: @tr("In use"); ink: Theme.series(0); }
+    Key { name: @tr("Warning level"); ink: Theme.warn; dashed: true; }
+    Key { name: @tr("Critical level"); ink: Theme.critical; dashed: true; }
+}
+
+export component LaneTimes inherits HorizontalLayout {
+    in property <string> from;
+    padding-left: 382px;
+    Hint { text: root.from; font-size: 12px; horizontal-stretch: 1; }
+    Hint { text: @tr("now"); font-size: 12px; }
+}
+
+export component Lane inherits HorizontalLayout {
+    in property <MetricView> m;
+    in property <int> index;
+    in property <bool> as-value;
+    spacing: 20px; height: 72px;
+    VerticalLayout {
+        width: 130px; alignment: center; spacing: 2px;
+        Body { text: root.m.name; font-weight: 600; overflow: elide; }
+        Hint {
+            text: root.m.level-text; font-weight: root.m.level > 0 ? 600 : 400;
+            color: root.m.level > 0 ? Theme.level(root.m.level) : Theme.soft;
+        }
+    }
+    VerticalLayout {
+        width: 170px; alignment: center;
+        Text {
+            text: root.as-value ? root.m.value-text : root.m.percent-text;
+            color: root.m.level > 0 ? Theme.level(root.m.level) : Theme.text;
+            font-size: root.as-value ? 18px : 24px; font-weight: 600; height: 30px; vertical-alignment: center;
+        }
+        Hint { text: root.as-value ? @tr("{} used", root.m.percent-text) : root.m.value-text; }
+    }
+    HorizontalLayout {
+        spacing: 10px; padding-top: 8px; padding-bottom: 8px;
+        Scale { width: 32px; plot: 56px; top: "100%"; middle: "50%"; }
+        Plot {
+            warn: root.m.warn; critical: root.m.critical;
+            Curve { values: root.m.history; ink: Theme.series(0); filled: true; }
+            Pointer { chart: 100 + root.index; points: root.m.history.length; }
+        }
+    }
+}

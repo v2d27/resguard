@@ -66,9 +66,6 @@ msgstr "Gợi ý kết thúc"
 msgid "Nothing stands out now."
 msgstr "Hiện không có tiến trình nào bất thường."
 
-msgid "All my processes"
-msgstr "Tất cả tiến trình của tôi"
-
 msgid "Find by name"
 msgstr "Tìm theo tên"
 
@@ -507,15 +504,6 @@ msgstr "Chưa thay đổi: không có quyền quản trị."
 msgid "Resource usage: {}"
 msgstr "Mức sử dụng tài nguyên: {}"
 
-msgid "Open dashboard"
-msgstr "Mở bảng điều khiển"
-
-msgid "End a process…"
-msgstr "Kết thúc tiến trình…"
-
-msgid "Limit apps…"
-msgstr "Giới hạn ứng dụng…"
-
 msgid "{} seconds"
 msgstr "{} giây"
 
@@ -692,3 +680,1080 @@ msgstr "Hỏi GitHub. Khi có phiên bản mới, một nút sẽ hiện ở tha
 
 msgid "The upgrade did not work. Details: journalctl --user -u resguard-upgrade"
 msgstr "Nâng cấp không thành công. Chi tiết: journalctl --user -u resguard-upgrade"
+
+msgid "1 hour"
+msgstr "1 giờ"
+
+msgid "1 year"
+msgstr "1 năm"
+
+msgid "24 hours"
+msgstr "24 giờ"
+
+msgid "30 days"
+msgstr "30 ngày"
+
+msgid "7 days"
+msgstr "7 ngày"
+
+msgid "90 days"
+msgstr "90 ngày"
+
+msgid "About 5 MB for 30 days."
+msgstr "Khoảng 5 MB cho 30 ngày."
+
+msgid "Action"
+msgstr "Hành động"
+
+msgid "Add an action"
+msgstr "Thêm hành động"
+
+msgid "Address"
+msgstr "Địa chỉ"
+
+msgid "All"
+msgstr "Tất cả"
+
+msgid "All processes"
+msgstr "Tất cả tiến trình"
+
+msgid "All services"
+msgstr "Tất cả dịch vụ"
+
+msgid "Any age"
+msgstr "Mọi thời gian"
+
+msgid "Apps and services"
+msgstr "Ứng dụng và dịch vụ"
+
+msgid "Asks your router and one server on the internet for an answer, and looks up a name."
+msgstr "Hỏi bộ định tuyến và một máy chủ trên internet, rồi tra một tên miền."
+
+msgid "At start"
+msgstr "Khi khởi động"
+
+msgid "Automatic actions"
+msgstr "Hành động tự động"
+
+msgid "Available for programs"
+msgstr "Còn cho chương trình"
+
+msgid "Average"
+msgstr "Trung bình"
+
+msgid "Belongs to"
+msgstr "Thuộc về"
+
+msgid "Blocked"
+msgstr "Bị chặn"
+
+msgid "Buffers"
+msgstr "Bộ đệm"
+
+msgid "Built in"
+msgstr "Đã lắp"
+
+msgid "Busy"
+msgstr "Bận"
+
+msgid "Clean up"
+msgstr "Dọn dẹp"
+
+msgid "Clear the failure"
+msgstr "Xóa trạng thái lỗi"
+
+msgid "Clear the history"
+msgstr "Xóa lịch sử"
+
+msgid "Command"
+msgstr "Lệnh"
+
+msgid "Completely unused"
+msgstr "Hoàn toàn trống"
+
+msgid "Configuration"
+msgstr "Cấu hình"
+
+msgid "Connected"
+msgstr "Đã kết nối"
+
+msgid "Connection test"
+msgstr "Kiểm tra kết nối"
+
+msgid "Connections"
+msgstr "Kết nối"
+
+msgid "Connections now"
+msgstr "Kết nối hiện tại"
+
+msgid "Continue"
+msgstr "Tiếp tục"
+
+msgid "Control"
+msgstr "Điều khiển"
+
+msgid "Copy details"
+msgstr "Sao chép chi tiết"
+
+msgid "Countdown"
+msgstr "Đếm ngược"
+
+msgid "Critical level"
+msgstr "Mức nguy cấp"
+
+msgid "Debug"
+msgstr "Gỡ lỗi"
+
+msgid "Deleted files that are still open"
+msgstr "Tệp đã xóa nhưng vẫn đang mở"
+
+msgid "Dependencies"
+msgstr "Phụ thuộc"
+
+msgid "Details of {}"
+msgstr "Chi tiết của {}"
+
+msgid "Developer folders"
+msgstr "Thư mục lập trình"
+
+msgid "Did not react and was forced to end: {}"
+msgstr "Không phản hồi nên đã buộc kết thúc: {}"
+
+msgid "Disk space used as memory. Steady traffic here makes the computer slow."
+msgstr "Dung lượng ổ đĩa dùng làm bộ nhớ. Nếu trao đổi liên tục, máy sẽ chậm."
+
+msgid "Disk traffic"
+msgstr "Đọc và ghi ổ đĩa"
+
+msgid "Disks"
+msgstr "Ổ đĩa"
+
+msgid "Do it now"
+msgstr "Làm ngay"
+
+msgid "Do not start with Ubuntu"
+msgstr "Không chạy cùng Ubuntu"
+
+msgid "Done"
+msgstr "Đã xong"
+
+msgid "Dropped received / sent"
+msgstr "Bị bỏ khi nhận / gửi"
+
+msgid "End a process that takes too much. Unsaved work in it is lost. Click a name for details."
+msgstr "Kết thúc tiến trình chiếm quá nhiều. Dữ liệu chưa lưu trong đó sẽ mất. Bấm vào tên để xem chi tiết."
+
+msgid "End it, force it if needed"
+msgstr "Kết thúc, buộc nếu cần"
+
+msgid "End the process"
+msgstr "Kết thúc tiến trình"
+
+msgid "Ended, but its parent has not noticed (zombie)"
+msgstr "Đã kết thúc nhưng tiến trình cha chưa ghi nhận (zombie)"
+
+msgid "Ended: {}"
+msgstr "Đã kết thúc: {}"
+
+msgid "Environment"
+msgstr "Biến môi trường"
+
+msgid "Error"
+msgstr "Lỗi"
+
+msgid "Errors"
+msgstr "Lỗi"
+
+msgid "Errors received / sent"
+msgstr "Lỗi khi nhận / gửi"
+
+msgid "Every core"
+msgstr "Từng nhân"
+
+msgid "Everyone's"
+msgstr "Của mọi người"
+
+msgid "Everything"
+msgstr "Mọi nguồn"
+
+msgid "Failed"
+msgstr "Bị lỗi"
+
+msgid "Fan {}"
+msgstr "Quạt {}"
+
+msgid "Fewer cores leave more for other programs."
+msgstr "Ít nhân hơn thì chương trình khác có nhiều hơn."
+
+msgid "File"
+msgstr "Tệp"
+
+msgid "File cache"
+msgstr "Bộ nhớ đệm tệp"
+
+msgid "Files it has open"
+msgstr "Tệp đang mở"
+
+msgid "Find text"
+msgstr "Tìm nội dung"
+
+msgid "Finds folders like node_modules, .terraform, .terragrunt-cache and Python environments on all disks. The tools create them again when you need them."
+msgstr "Tìm các thư mục như node_modules, .terraform, .terragrunt-cache và môi trường Python trên mọi ổ đĩa. Công cụ sẽ tạo lại chúng khi bạn cần."
+
+msgid "Folder"
+msgstr "Thư mục"
+
+msgid "Follow"
+msgstr "Theo dõi"
+
+msgid "For at least"
+msgstr "Trong ít nhất"
+
+msgid "For developers. Some programs load their settings again with HUP."
+msgstr "Dành cho lập trình viên. Một số chương trình nạp lại cài đặt khi nhận HUP."
+
+msgid "For example: code, postgres*"
+msgstr "Ví dụ: code, postgres*"
+
+msgid "For example: node, python*"
+msgstr "Ví dụ: node, python*"
+
+msgid "Full in about {} days when it goes on like in the last weeks."
+msgstr "Sẽ đầy sau khoảng {} ngày nếu tiếp tục như những tuần qua."
+
+msgid "Good"
+msgstr "Tốt"
+
+msgid "Hard disk"
+msgstr "Đĩa cứng"
+
+msgid "Hardware address (MAC)"
+msgstr "Địa chỉ phần cứng (MAC)"
+
+msgid "Health"
+msgstr "Tình trạng"
+
+msgid "Here"
+msgstr "Phía này"
+
+msgid "Highest"
+msgstr "Cao nhất"
+
+msgid "History"
+msgstr "Lịch sử"
+
+msgid "Holds a Terraform state that would be lost, so it is kept."
+msgstr "Chứa trạng thái Terraform sẽ bị mất, nên được giữ lại."
+
+msgid "IP address"
+msgstr "Địa chỉ IP"
+
+msgid "In use"
+msgstr "Đang dùng"
+
+msgid "In use by a program now."
+msgstr "Đang được một chương trình sử dụng."
+
+msgid "Info"
+msgstr "Thông tin"
+
+msgid "Internet"
+msgstr "Internet"
+
+msgid "Interrupts"
+msgstr "Ngắt"
+
+msgid "Its memory only keeps growing, maybe a leak"
+msgstr "Bộ nhớ chỉ tăng liên tục, có thể bị rò rỉ"
+
+msgid "Keep for"
+msgstr "Giữ trong"
+
+msgid "Keep it running"
+msgstr "Để nó chạy tiếp"
+
+msgid "Kept running on your request: {}"
+msgstr "Để chạy tiếp theo yêu cầu của bạn: {}"
+
+msgid "Kernel"
+msgstr "Nhân hệ điều hành"
+
+msgid "Kernel and hardware"
+msgstr "Nhân và phần cứng"
+
+msgid "Largest files"
+msgstr "Tệp lớn nhất"
+
+msgid "Levels"
+msgstr "Mức"
+
+msgid "List"
+msgstr "Danh sách"
+
+msgid "Live"
+msgstr "Trực tiếp"
+
+msgid "Load (1, 5, 15 minutes)"
+msgstr "Tải (1, 5, 15 phút)"
+
+msgid "Load settings again"
+msgstr "Nạp lại cài đặt"
+
+msgid "Loading…"
+msgstr "Đang tải…"
+
+msgid "Log"
+msgstr "Nhật ký"
+
+msgid "Logins and sudo"
+msgstr "Đăng nhập và sudo"
+
+msgid "Logs"
+msgstr "Nhật ký"
+
+msgid "Look again"
+msgstr "Tìm lại"
+
+msgid "Look for folders"
+msgstr "Tìm thư mục"
+
+msgid "Looking up a name (DNS)"
+msgstr "Tra tên miền (DNS)"
+
+msgid "Low"
+msgstr "Thấp"
+
+msgid "Lowest"
+msgstr "Thấp nhất"
+
+msgid "Main process"
+msgstr "Tiến trình chính"
+
+msgid "May contain passwords: look at it before you share it."
+msgstr "Có thể chứa mật khẩu: hãy xem trước khi chia sẻ."
+
+msgid "Me"
+msgstr "Tôi"
+
+msgid "Measure"
+msgstr "Đo"
+
+msgid "Measure every {} seconds"
+msgstr "Đo mỗi {} giây"
+
+msgid "Memory of one process"
+msgstr "Bộ nhớ của một tiến trình"
+
+msgid "Memory of the computer"
+msgstr "Bộ nhớ của máy"
+
+msgid "Memory of the computer over {} for {} seconds"
+msgstr "Bộ nhớ của máy trên {} trong {} giây"
+
+msgid "Memory use"
+msgstr "Sử dụng bộ nhớ"
+
+msgid "Mine"
+msgstr "Của tôi"
+
+msgid "Model"
+msgstr "Kiểu máy"
+
+msgid "Moved out"
+msgstr "Chuyển ra"
+
+msgid "My files"
+msgstr "Tệp của tôi"
+
+msgid "My processes that use the most memory"
+msgstr "Tiến trình của tôi dùng nhiều bộ nhớ nhất"
+
+msgid "My processes that use the most processor time"
+msgstr "Tiến trình của tôi dùng nhiều bộ xử lý nhất"
+
+msgid "Name"
+msgstr "Tên"
+
+msgid "Name servers (DNS)"
+msgstr "Máy chủ tên miền (DNS)"
+
+msgid "Names with commas between them, * for any text. Empty: the one that uses the most."
+msgstr "Các tên cách nhau bằng dấu phẩy, * thay cho chữ bất kỳ. Để trống: tiến trình dùng nhiều nhất."
+
+msgid "Needed by:"
+msgstr "Được cần bởi:"
+
+msgid "Needs:"
+msgstr "Cần:"
+
+msgid "Network"
+msgstr "Mạng"
+
+msgid "Network traffic"
+msgstr "Lưu lượng mạng"
+
+msgid "Never touch these programs"
+msgstr "Không bao giờ đụng đến các chương trình này"
+
+msgid "No"
+msgstr "Không"
+
+msgid "No answer"
+msgstr "Không trả lời"
+
+msgid "No list of packages beside it: you must know yourself what to install again."
+msgstr "Không có danh sách gói bên cạnh: bạn phải tự biết cần cài lại những gì."
+
+msgid "No process fits now."
+msgstr "Hiện không có tiến trình phù hợp."
+
+msgid "Not connected"
+msgstr "Chưa kết nối"
+
+msgid "Not read: administrator permission was not given."
+msgstr "Chưa đọc: không được cấp quyền quản trị."
+
+msgid "Not removed: {}"
+msgstr "Chưa xóa: {}"
+
+msgid "Not running"
+msgstr "Không chạy"
+
+msgid "Not saved: {}"
+msgstr "Chưa lưu: {}"
+
+msgid "Nothing"
+msgstr "Không có"
+
+msgid "Nothing found."
+msgstr "Không tìm thấy gì."
+
+msgid "Nothing has happened yet."
+msgstr "Chưa có gì xảy ra."
+
+msgid "Nothing measured in this time yet."
+msgstr "Chưa có số đo trong khoảng thời gian này."
+
+msgid "Nothing was written in the last 7 days."
+msgstr "Không có gì được ghi trong 7 ngày qua."
+
+msgid "One line per minute, only on this computer. Needed for the charts over hours and days."
+msgstr "Mỗi phút một dòng, chỉ trên máy này. Cần cho biểu đồ theo giờ và ngày."
+
+msgid "One process uses over {} of the memory for {} seconds"
+msgstr "Một tiến trình dùng trên {} bộ nhớ trong {} giây"
+
+msgid "One process uses over {} of the processor for {} seconds"
+msgstr "Một tiến trình dùng trên {} bộ xử lý trong {} giây"
+
+msgid "Only tell me"
+msgstr "Chỉ báo cho tôi"
+
+msgid "Only the names. The values may be passwords, so they are not shown."
+msgstr "Chỉ có tên. Giá trị có thể là mật khẩu nên không hiển thị."
+
+msgid "Only these programs"
+msgstr "Chỉ các chương trình này"
+
+msgid "Open Resguard"
+msgstr "Mở Resguard"
+
+msgid "Open files"
+msgstr "Tệp đang mở"
+
+msgid "Open ports"
+msgstr "Cổng đang mở"
+
+msgid "Other side"
+msgstr "Phía kia"
+
+msgid "Over"
+msgstr "Vượt quá"
+
+msgid "Overview page"
+msgstr "Trang tổng quan"
+
+msgid "Packets received / sent"
+msgstr "Gói tin nhận / gửi"
+
+msgid "Page faults"
+msgstr "Lỗi trang"
+
+msgid "Page faults from the disk"
+msgstr "Lỗi trang từ ổ đĩa"
+
+msgid "Part of a git project, so it is kept."
+msgstr "Thuộc một dự án git nên được giữ lại."
+
+msgid "Pause"
+msgstr "Tạm dừng"
+
+msgid "Pause it"
+msgstr "Tạm dừng nó"
+
+msgid "Paused"
+msgstr "Đang tạm dừng"
+
+msgid "Paused: {}"
+msgstr "Đã tạm dừng: {}"
+
+msgid "Performance"
+msgstr "Hiệu năng"
+
+msgid "Priority of {} changed."
+msgstr "Đã đổi mức ưu tiên của {}."
+
+msgid "Processor cores it may use"
+msgstr "Số nhân được dùng"
+
+msgid "Processor of the computer"
+msgstr "Bộ xử lý của máy"
+
+msgid "Processor of the computer over {} for {} seconds"
+msgstr "Bộ xử lý của máy trên {} trong {} giây"
+
+msgid "Processor time"
+msgstr "Thời gian bộ xử lý"
+
+msgid "Processor use"
+msgstr "Sử dụng bộ xử lý"
+
+msgid "Processor use of one process"
+msgstr "Bộ xử lý của một tiến trình"
+
+msgid "Program"
+msgstr "Chương trình"
+
+msgid "Programs"
+msgstr "Chương trình"
+
+msgid "Programs closed by Ubuntu"
+msgstr "Chương trình bị Ubuntu đóng"
+
+msgid "Programs that run in the background without a window."
+msgstr "Các chương trình chạy nền, không có cửa sổ."
+
+msgid "Programs that wait for connections. A name is only known for your own programs. 127.0.0.1 can only be reached from this computer."
+msgstr "Các chương trình đang chờ kết nối. Chỉ biết tên chương trình của bạn. 127.0.0.1 chỉ truy cập được từ máy này."
+
+msgid "Programs waiting for memory"
+msgstr "Chương trình chờ bộ nhớ"
+
+msgid "Programs waiting for the processor"
+msgstr "Chương trình chờ bộ xử lý"
+
+msgid "Project changed today."
+msgstr "Dự án có thay đổi hôm nay."
+
+msgid "Project last changed {} days ago."
+msgstr "Dự án thay đổi lần cuối {} ngày trước."
+
+msgid "Read"
+msgstr "Đọc"
+
+msgid "Read back"
+msgstr "Đọc lại"
+
+msgid "Read from disk"
+msgstr "Đã đọc từ ổ đĩa"
+
+msgid "Read it once with an administrator password, or ask the administrator to add your account to the group \"adm\"."
+msgstr "Đọc một lần bằng mật khẩu quản trị, hoặc nhờ quản trị viên thêm tài khoản của bạn vào nhóm \"adm\"."
+
+msgid "Read only: nothing can be saved here. This can be a sign of a disk error."
+msgstr "Chỉ đọc: không thể lưu gì ở đây. Đây có thể là dấu hiệu ổ đĩa bị lỗi."
+
+msgid "Read with password"
+msgstr "Đọc bằng mật khẩu"
+
+msgid "Really clear?"
+msgstr "Xóa thật?"
+
+msgid "Really remove for good?"
+msgstr "Xóa vĩnh viễn thật?"
+
+msgid "Really: {}?"
+msgstr "Thật sự: {}?"
+
+msgid "Received"
+msgstr "Nhận"
+
+msgid "Received since the start"
+msgstr "Đã nhận từ lúc khởi động"
+
+msgid "Remember usage"
+msgstr "Ghi nhớ mức sử dụng"
+
+msgid "Remove chosen folders"
+msgstr "Xóa thư mục đã chọn"
+
+msgid "Remove this action"
+msgstr "Bỏ hành động này"
+
+msgid "Removing…"
+msgstr "Đang xóa…"
+
+msgid "Repeated only"
+msgstr "Chỉ mục lặp lại"
+
+msgid "Resguard can end or pause a process by itself when usage stays too high. Unsaved work in it is lost. Everything is off until you switch it on."
+msgstr "Resguard có thể tự kết thúc hoặc tạm dừng tiến trình khi mức sử dụng cao kéo dài. Dữ liệu chưa lưu trong đó sẽ mất. Mọi thứ đều tắt cho đến khi bạn bật."
+
+msgid "Rest between two actions"
+msgstr "Nghỉ giữa hai hành động"
+
+msgid "Restart"
+msgstr "Khởi động lại"
+
+msgid "Router"
+msgstr "Bộ định tuyến"
+
+msgid "Routes"
+msgstr "Tuyến mạng"
+
+msgid "Running"
+msgstr "Đang chạy"
+
+msgid "Running for"
+msgstr "Đã chạy"
+
+msgid "Safety"
+msgstr "An toàn"
+
+msgid "Save"
+msgstr "Lưu"
+
+msgid "Save as CSV"
+msgstr "Lưu dạng CSV"
+
+msgid "Save as JSON"
+msgstr "Lưu dạng JSON"
+
+msgid "Save the list"
+msgstr "Lưu danh sách"
+
+msgid "Saved: {}"
+msgstr "Đã lưu: {}"
+
+msgid "See services"
+msgstr "Xem dịch vụ"
+
+msgid "Send"
+msgstr "Gửi"
+
+msgid "Send a signal"
+msgstr "Gửi tín hiệu"
+
+msgid "Sent"
+msgstr "Gửi"
+
+msgid "Sent since the start"
+msgstr "Đã gửi từ lúc khởi động"
+
+msgid "Serial number"
+msgstr "Số sê-ri"
+
+msgid "Services"
+msgstr "Dịch vụ"
+
+msgid "Services that failed: {}"
+msgstr "Dịch vụ bị lỗi: {}"
+
+msgid "Share of the whole computer"
+msgstr "Tỷ lệ của cả máy"
+
+msgid "Share of this computer"
+msgstr "Tỷ lệ của máy này"
+
+msgid "Shared between programs"
+msgstr "Dùng chung giữa các chương trình"
+
+msgid "Show in Files"
+msgstr "Mở thư mục"
+
+msgid "Show more"
+msgstr "Xem thêm"
+
+msgid "Shows which folders and files take the most space. Nothing is changed."
+msgstr "Cho biết thư mục và tệp nào chiếm nhiều chỗ nhất. Không thay đổi gì."
+
+msgid "Since the start"
+msgstr "Từ lúc khởi động"
+
+msgid "Size"
+msgstr "Kích thước"
+
+msgid "Slowed down by heat"
+msgstr "Giảm tốc vì nóng"
+
+msgid "So that the first one can take effect."
+msgstr "Để hành động đầu có thời gian phát huy tác dụng."
+
+msgid "Space"
+msgstr "Dung lượng"
+
+msgid "Space in use on the main disk"
+msgstr "Dung lượng đã dùng trên ổ chính"
+
+msgid "Speed now"
+msgstr "Tốc độ hiện tại"
+
+msgid "Start"
+msgstr "Bắt đầu"
+
+msgid "Start with Ubuntu"
+msgstr "Chạy cùng Ubuntu"
+
+msgid "Started again by itself"
+msgstr "Tự khởi động lại"
+
+msgid "Started by"
+msgstr "Được chạy bởi"
+
+msgid "Starts with Ubuntu"
+msgstr "Chạy cùng Ubuntu"
+
+msgid "State"
+msgstr "Trạng thái"
+
+msgid "Stop"
+msgstr "Dừng"
+
+msgid "Stop following"
+msgstr "Ngừng theo dõi"
+
+msgid "Stored measurements"
+msgstr "Số đo đã lưu"
+
+msgid "Swap of the computer"
+msgstr "Swap của máy"
+
+msgid "Swap of the computer over {} for {} seconds"
+msgstr "Swap của máy trên {} trong {} giây"
+
+msgid "Taken by the host computer"
+msgstr "Bị máy chủ chiếm"
+
+msgid "Task switches"
+msgstr "Chuyển tác vụ"
+
+msgid "Temperature"
+msgstr "Nhiệt độ"
+
+msgid "Test the connection"
+msgstr "Kiểm tra kết nối"
+
+msgid "Testing…"
+msgstr "Đang kiểm tra…"
+
+msgid "The computer"
+msgstr "Máy tính"
+
+msgid "The desktop and Resguard itself are always safe."
+msgstr "Màn hình làm việc và chính Resguard luôn an toàn."
+
+msgid "The desktop needs this service, so it cannot be stopped here."
+msgstr "Màn hình làm việc cần dịch vụ này nên không thể dừng ở đây."
+
+msgid "The disk does not tell"
+msgstr "Ổ đĩa không cho biết"
+
+msgid "The disk reports a problem. Save your files now."
+msgstr "Ổ đĩa báo có sự cố. Hãy sao lưu tệp ngay."
+
+msgid "The newest {} of {} entries"
+msgstr "{} mục mới nhất trong {} mục"
+
+msgid "The process has ended."
+msgstr "Tiến trình đã kết thúc."
+
+msgid "The search was stopped early."
+msgstr "Việc tìm kiếm đã dừng giữa chừng."
+
+msgid "Their space only comes back when the program ends."
+msgstr "Dung lượng chỉ được trả lại khi chương trình kết thúc."
+
+msgid "Then"
+msgstr "Thì"
+
+msgid "This computer"
+msgstr "Máy này"
+
+msgid "Threads"
+msgstr "Luồng"
+
+msgid "Time for one request"
+msgstr "Thời gian một yêu cầu"
+
+msgid "Time to press \"Keep it running\". 0 acts at once."
+msgstr "Thời gian để bấm \"Để nó chạy tiếp\". 0 là làm ngay."
+
+msgid "Time to start"
+msgstr "Thời gian khởi động"
+
+msgid "To"
+msgstr "Đến"
+
+msgid "Tracked by the firewall"
+msgstr "Tường lửa đang theo dõi"
+
+msgid "Tree"
+msgstr "Cây"
+
+msgid "Type"
+msgstr "Loại"
+
+msgid "UDP ports"
+msgstr "Cổng UDP"
+
+msgid "Ubuntu only lets you go down. Going up again needs an administrator."
+msgstr "Ubuntu chỉ cho phép giảm. Muốn tăng lại cần quyền quản trị."
+
+msgid "Unused for 30 days"
+msgstr "Không dùng 30 ngày"
+
+msgid "Up"
+msgstr "Lên"
+
+msgid "Usage is too high"
+msgstr "Mức sử dụng quá cao"
+
+msgid "User"
+msgstr "Người dùng"
+
+msgid "Virtual memory"
+msgstr "Bộ nhớ ảo"
+
+msgid "Waiting for something to do"
+msgstr "Đang chờ việc"
+
+msgid "Waiting for the disk"
+msgstr "Chờ ổ đĩa"
+
+msgid "Waiting to be closed"
+msgstr "Đang chờ đóng"
+
+msgid "Warning level"
+msgstr "Mức cảnh báo"
+
+msgid "Watch"
+msgstr "Theo dõi"
+
+msgid "Way"
+msgstr "Đường đi"
+
+msgid "What Ubuntu and its programs wrote down, newest first."
+msgstr "Những gì Ubuntu và các chương trình đã ghi lại, mới nhất trước."
+
+msgid "What was done is listed under Warnings > History."
+msgstr "Những việc đã làm được liệt kê trong Cảnh báo > Lịch sử."
+
+msgid "When needed"
+msgstr "Khi cần"
+
+msgid "Whole disk"
+msgstr "Cả ổ đĩa"
+
+msgid "Working"
+msgstr "Đang làm việc"
+
+msgid "Would choose now: {}, {} of the computer"
+msgstr "Bây giờ sẽ chọn: {}, {} của máy"
+
+msgid "Write"
+msgstr "Ghi"
+
+msgid "Written to disk"
+msgstr "Đã ghi vào ổ đĩa"
+
+msgid "Yes"
+msgstr "Có"
+
+msgid "Your account may not read the log of the whole computer."
+msgstr "Tài khoản của bạn không được đọc nhật ký của cả máy."
+
+msgid "Your account may not read this log. The Logs page can read it with an administrator password."
+msgstr "Tài khoản của bạn không được đọc nhật ký này. Trang Nhật ký có thể đọc bằng mật khẩu quản trị."
+
+msgid "days"
+msgstr "ngày"
+
+msgid "now"
+msgstr "bây giờ"
+
+msgid "{} chosen, frees about {}"
+msgstr "Đã chọn {}, giải phóng khoảng {}"
+
+msgid "{} cores, {} threads"
+msgstr "{} nhân, {} luồng"
+
+msgid "{} entries"
+msgstr "{} mục"
+
+msgid "{} folders removed, {} freed."
+msgstr "Đã xóa {} thư mục, giải phóng {}."
+
+msgid "{} folders with {} found."
+msgstr "Tìm thấy {} thư mục, tổng {}."
+
+msgid "{} folders."
+msgstr "{} thư mục."
+
+msgid "{} goes on."
+msgstr "{} chạy tiếp."
+
+msgid "{} hours"
+msgstr "{} giờ"
+
+msgid "{} is paused."
+msgstr "{} đang tạm dừng."
+
+msgid "{} may use {} cores."
+msgstr "{} được dùng {} nhân."
+
+msgid "{} ms, {} lost"
+msgstr "{} ms, mất {}"
+
+msgid "{} of the possible number of files is used."
+msgstr "Đã dùng {} số tệp tối đa."
+
+msgid "{} of {}"
+msgstr "{} / {}"
+
+msgid "{} of {} services"
+msgstr "{} / {} dịch vụ"
+
+msgid "{} per second"
+msgstr "{} mỗi giây"
+
+msgid "{} processes, {} working now"
+msgstr "{} tiến trình, {} đang làm việc"
+
+msgid "{} running, {} failed"
+msgstr "{} đang chạy, {} bị lỗi"
+
+msgid "{} sent to {}."
+msgstr "Đã gửi {} đến {}."
+
+msgid "{} since the start"
+msgstr "{} từ lúc khởi động"
+
+msgid "{} times"
+msgstr "{} lần"
+
+msgid "{} times since the start"
+msgstr "{} lần từ lúc khởi động"
+
+msgid "{} will be ended in {} seconds. Unsaved work in it is lost."
+msgstr "{} sẽ bị kết thúc sau {} giây. Dữ liệu chưa lưu trong đó sẽ mất."
+
+msgid "{} will be paused in {} seconds."
+msgstr "{} sẽ bị tạm dừng sau {} giây."
+
+msgid "{}, {} requests"
+msgstr "{}, {} yêu cầu"
+
+msgid "{}, {}, files: {} of the possible number"
+msgstr "{}, {}, số tệp: {} mức tối đa"
+
+msgid "{}: average {}, highest {}"
+msgstr "{}: trung bình {}, cao nhất {}"
+
+msgid "{}: done."
+msgstr "{}: xong."
+
+msgid "{} paused"
+msgstr "{} tạm dừng"
+
+msgid "{} zombies"
+msgstr "{} zombie"
+
+msgid "Yarn, pnpm and Bun downloads"
+msgstr "Gói tải về của Yarn, pnpm và Bun"
+
+msgid "Packages kept by these tools. They are downloaded again when needed."
+msgstr "Các gói do những công cụ này giữ lại. Sẽ được tải lại khi cần."
+
+msgid "uv and Poetry downloads"
+msgstr "Gói tải về của uv và Poetry"
+
+msgid "Python packages kept by these tools. They are downloaded again when needed."
+msgstr "Các gói Python do những công cụ này giữ lại. Sẽ được tải lại khi cần."
+
+msgid "Go downloads and builds"
+msgstr "Gói tải về và bản dựng của Go"
+
+msgid "Modules and build results kept by Go. They come back with the next build."
+msgstr "Mô-đun và kết quả dựng do Go giữ lại. Sẽ có lại ở lần dựng sau."
+
+msgid "Rust downloads"
+msgstr "Gói tải về của Rust"
+
+msgid "Packages kept by Cargo. They are downloaded again when needed."
+msgstr "Các gói do Cargo giữ lại. Sẽ được tải lại khi cần."
+
+msgid "Gradle downloads"
+msgstr "Gói tải về của Gradle"
+
+msgid "Packages kept by Gradle. They are downloaded again when needed."
+msgstr "Các gói do Gradle giữ lại. Sẽ được tải lại khi cần."
+
+msgid "Docker build cache"
+msgstr "Bộ nhớ đệm dựng của Docker"
+
+msgid "Steps kept from building images. The next build takes longer."
+msgstr "Các bước được giữ lại khi dựng ảnh. Lần dựng sau sẽ lâu hơn."
+
+msgid "Node.js packages"
+msgstr "Gói Node.js"
+
+msgid "Folder node_modules. Comes back with npm install."
+msgstr "Thư mục node_modules. Có lại bằng npm install."
+
+msgid "Terraform"
+msgstr "Terraform"
+
+msgid "Folder .terraform: providers and modules. Comes back with terraform init."
+msgstr "Thư mục .terraform: provider và module. Có lại bằng terraform init."
+
+msgid "Terragrunt"
+msgstr "Terragrunt"
+
+msgid "Folder .terragrunt-cache. Comes back with the next terragrunt command."
+msgstr "Thư mục .terragrunt-cache. Có lại ở lệnh terragrunt tiếp theo."
+
+msgid "Python environments"
+msgstr "Môi trường Python"
+
+msgid "Folders venv and .venv with installed packages. Comes back with pip install."
+msgstr "Thư mục venv và .venv chứa các gói đã cài. Có lại bằng pip install."
+
+msgid "Python cache files"
+msgstr "Tệp đệm của Python"
+
+msgid "Made by Python and its test tools, and made again when needed."
+msgstr "Do Python và công cụ kiểm thử tạo ra, sẽ được tạo lại khi cần."
+
+msgid "Rust builds"
+msgstr "Bản dựng Rust"
+
+msgid "Folder target. Comes back with cargo build."
+msgstr "Thư mục target. Có lại bằng cargo build."
+
+msgid "Java and Android builds"
+msgstr "Bản dựng Java và Android"
+
+msgid "Folders target, build and .gradle of a project. Come back with the next build."
+msgstr "Thư mục target, build và .gradle của dự án. Có lại ở lần dựng sau."
+
+msgid "Web build caches"
+msgstr "Bộ nhớ đệm dựng web"
+
+msgid "Made by tools like Next.js, Nuxt, Angular and Turborepo."
+msgstr "Do các công cụ như Next.js, Nuxt, Angular và Turborepo tạo ra."
+
+msgid "Cloud deployment builds"
+msgstr "Bản dựng triển khai đám mây"
+
+msgid "Made by AWS CDK, AWS SAM and Serverless."
+msgstr "Do AWS CDK, AWS SAM và Serverless tạo ra."

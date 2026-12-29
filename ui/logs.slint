@@ -1,0 +1,70 @@
+import { ListView, LineEdit, ComboBox } from "std-widgets.slint";
+import { Theme, Body, Hint, Strong, Title, Line, Press, Action, Choice, Toggle } from "theme.slint";
+import { Api, Live, LogView } from "api.slint";
+import { Paper } from "widgets.slint";
+
+export component LogsPage inherits Rectangle {
+    property <int> hours;
+    property <int> severity: 1;
+    property <int> source;
+    property <string> find;
+    property <int> open: -1;
+    function filter() { root.open = -1; Api.logs-filter(root.hours, root.severity, root.source, root.find); }
+
+    VerticalLayout {
+        padding: 28px; padding-top: 22px; padding-right: 14px; spacing: 12px;
+        VerticalLayout {
+            spacing: 4px;
+            Title { text: @tr("Logs"); }
+            Hint { text: @tr("What Ubuntu and its programs wrote down, newest first."); font-size: 14px; }
+        }
+        HorizontalLayout {
+            spacing: 12px; alignment: start;
+            Choice { options: [@tr("1 hour"), @tr("24 hours"), @tr("7 days"), @tr("Since the start")]; current: root.hours; chosen(i) => { root.hours = i; root.filter(); } }
+            Choice { options: [@tr("All"), @tr("Warnings"), @tr("Errors")]; current: root.severity; chosen(i) => { root.severity = i; root.filter(); } }
+        }
+        HorizontalLayout {
+            spacing: 12px; padding-right: 14px;
+            ComboBox {
+                width: 180px; height: 32px; horizontal-stretch: 0;
+                model: [@tr("Everything"), @tr("Apps and services"), @tr("Kernel and hardware"), @tr("Logins and sudo"), "Docker"];
+                current-index <=> root.source; selected => { root.filter(); }
+            }
+            LineEdit { height: 32px; min-width: 100px; placeholder-text: @tr("Find text"); text <=> root.find; edited => { root.filter(); } }
+            Action { text: @tr("Repeated only"); primary: Live.logs-repeated; clicked => { Api.logs-repeated(!Live.logs-repeated); } }
+            Action { text: Live.logs-live ? @tr("Stop following") : @tr("Follow"); primary: Live.logs-live; enabled: !Live.logs-locked; clicked => { Api.logs-live(!Live.logs-live); } }
+            Action { text: @tr("Save"); enabled: Live.logs.length > 0; clicked => { Api.logs-export(); } }
+        }
+        if Live.logs-locked: Rectangle {
+            background: Theme.inset; border-radius: 4px;
+            VerticalLayout {
+                padding: 16px; spacing: 10px;
+                Body { text: @tr("Your account may not read the log of the whole computer."); font-weight: 600; }
+                Hint { text: @tr("Read it once with an administrator password, or ask the administrator to add your account to the group \"adm\"."); }
+                HorizontalLayout {
+                    alignment: start;
+                    Action { text: Live.logs-loading ? @tr("Waiting for password…") : @tr("Read with password"); primary: true; enabled: !Live.logs-loading; clicked => { Api.logs-read(true); } }
+                }
+            }
+        }
+        Hint { text: Live.logs-loading ? @tr("Loading…") : Live.logs-count; }
+        ListView {
+            vertical-stretch: 1;
+            for l[i] in Live.logs: Rectangle {
+                height: 31px;
+                background: root.open == i ? Theme.selected : press.has-hover ? Theme.hover : transparent;
+                Line { y: 0; }
+                HorizontalLayout {
+                    spacing: 12px; padding-right: 14px;
+                    Hint { text: l.time; width: 118px; vertical-alignment: center; wrap: no-wrap; }
+                    Body { text: l.level-text; width: 64px; color: l.level > 0 ? Theme.level(l.level) : Theme.soft; font-size: 13px; }
+                    Body { text: l.source; width: 130px; overflow: elide; font-size: 13px; }
+                    if l.count != "": Body { text: l.count; width: 60px; font-weight: 600; font-size: 13px; }
+                    Body { text: l.message; horizontal-stretch: 1; overflow: elide; min-width: 0px; font-size: 13px; }
+                }
+                press := Press { clicked => { root.open = root.open == i ? -1 : i; } }
+            }
+        }
+        if root.open >= 0 && root.open < Live.logs.length: Paper { height: 130px; text: Live.logs[root.open].message; }
+    }
+}

@@ -131,7 +131,7 @@ fn pressure_avg10(text: &str) -> f64 {
 }
 
 /// Same calculation as `df`: the space reserved for root does not count as usable.
-fn disk(path: &str) -> Reading {
+pub fn disk(path: &str) -> Reading {
     let Ok(c) = std::ffi::CString::new(path) else { return Reading::default() };
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
     // SAFETY: `c` is a valid C string and `s` a valid, writable statvfs.
@@ -155,6 +155,16 @@ pub fn size(bytes: f64) -> String {
         format!("{:.0} MB", bytes / 1024.0 / 1024.0)
     } else {
         format!("{} GB", number(bytes / GIB))
+    }
+}
+
+/// Like `size`, also for less than a megabyte.
+pub fn small_size(bytes: f64) -> String {
+    const KB: f64 = 1024.0;
+    match bytes {
+        b if b < 1000.0 * KB => format!("{:.0} KB", b / KB),
+        b if b < 10.0 * KB * KB => format!("{:.1} MB", b / KB / KB),
+        b => size(b),
     }
 }
 

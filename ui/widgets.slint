@@ -1,0 +1,204 @@
+import { ScrollView, Slider, SpinBox } from "std-widgets.slint";
+import { Theme, Body, Hint, Strong, Title, Line, Press, Action, Toggle, Choice } from "theme.slint";
+import { Fact, ProcessView, Table } from "api.slint";
+
+export component Page inherits Rectangle {
+    in property <string> heading;
+    in property <string> intro;
+    in property <color> intro-color: Theme.soft;
+    VerticalLayout {
+        ScrollView {
+            VerticalLayout {
+                padding: 28px; padding-top: 22px; spacing: 24px; alignment: start;
+                VerticalLayout {
+                    spacing: 4px;
+                    Title { text: root.heading; }
+                    if root.intro != "": Hint { text: root.intro; color: root.intro-color; font-size: 14px; }
+                }
+                @children
+            }
+        }
+    }
+}
+
+// Heading of a table; the widths are the ones of the rows.
+export component TableHead inherits HorizontalLayout {
+    in property <string> name;
+    in property <length> action-width: 110px;
+    spacing: 14px; height: 24px;
+    Hint { text: root.name; horizontal-stretch: 1; vertical-alignment: center; }
+    Hint { text: @tr("Memory"); width: 90px; horizontal-alignment: right; vertical-alignment: center; }
+    Hint { text: @tr("Processor"); width: 80px; horizontal-alignment: right; vertical-alignment: center; }
+    Rectangle { width: root.action-width; }
+}
+
+export component SlideRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> help;
+    in property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 5;
+    pure callback describe(float) -> string;
+    callback commit(float) -> float;
+    property <float> live: value;
+    changed value => { live = value; }
+    spacing: 18px;
+    VerticalLayout {
+        width: 260px; alignment: center;
+        Body { text: root.label; font-weight: 500; }
+        Hint { text: root.help; }
+    }
+    VerticalLayout {
+        alignment: center; horizontal-stretch: 1;
+        Slider {
+            minimum: root.minimum; maximum: root.maximum; step: root.step;
+            value <=> root.live;
+            accessible-label: root.label;
+            released(v) => { root.live = root.commit(round(v)); }
+        }
+    }
+    Body { text: root.describe(root.live); width: 150px; }
+}
+
+export component SwitchRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> help;
+    in property <bool> checked;
+    callback toggled(bool);
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1; alignment: center; spacing: 2px;
+        Body { text: root.label; font-weight: 500; }
+        if root.help != "": Hint { text: root.help; }
+    }
+    VerticalLayout { alignment: center; Toggle { checked: root.checked; label: root.label; toggled(v) => { root.toggled(v); } } }
+}
+
+export component ChoiceRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> help;
+    in property <[string]> options;
+    in property <int> current;
+    callback chosen(int);
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1; alignment: center; spacing: 2px;
+        Body { text: root.label; font-weight: 500; }
+        if root.help != "": Hint { text: root.help; }
+    }
+    VerticalLayout { alignment: center; Choice { options: root.options; current: root.current; chosen(i) => { root.chosen(i); } } }
+}
+
+export component NumberRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> help;
+    in property <string> unit;
+    in property <int> value;
+    in property <int> minimum;
+    in property <int> maximum;
+    callback edited(int);
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1; alignment: center; spacing: 2px;
+        Body { text: root.label; font-weight: 500; }
+        if root.help != "": Hint { text: root.help; }
+    }
+    VerticalLayout {
+        alignment: center;
+        SpinBox { width: 120px; minimum: root.minimum; maximum: root.maximum; value: root.value; edited(v) => { root.edited(v); } }
+    }
+    Body { text: root.unit; width: 66px; }
+}
+
+// A click on the name opens the details.
+export component ProcessRow inherits HorizontalLayout {
+    in property <ProcessView> p;
+    in property <bool> confirming;
+    callback ask;
+    callback end(bool);
+    callback open;
+    spacing: 14px;
+    if root.p.depth > 0: Rectangle { width: min(root.p.depth, 12) * 16px; }
+    Rectangle {
+        horizontal-stretch: 1;
+        accessible-role: button;
+        accessible-label: @tr("Details of {}", root.p.name);
+        accessible-action-default => { root.open(); }
+    VerticalLayout {
+        alignment: center; spacing: 2px;
+        Body { text: root.p.name; font-weight: 600; overflow: elide; }
+        if root.p.reason != "": Hint { text: root.p.reason; color: Theme.warn; }
+        Hint { text: root.p.detail; overflow: elide; wrap: no-wrap; }
+    }
+        Press { clicked => { root.open(); } }
+    }
+    Body { text: root.p.memory; width: 90px; horizontal-alignment: right; }
+    Body { text: root.p.cpu; width: 80px; horizontal-alignment: right; }
+    VerticalLayout {
+        width: 130px; alignment: center;
+        if root.p.protected: Hint { text: @tr("Protected"); horizontal-alignment: right; }
+        if !root.p.protected: HorizontalLayout { alignment: LayoutAlignment.end; Action {
+            enabled: root.p.state != 1; quiet: true;
+            danger: root.confirming || root.p.state == 2;
+            text: root.p.state == 1 ? @tr("Ending…") : root.p.state == 2 ? @tr("Force to end") : root.confirming ? @tr("Really end?") : @tr("End");
+            clicked => {
+                if (root.p.state == 2) { root.end(true); }
+                else if (root.confirming) { root.end(false); }
+                else { root.ask(); }
+            }
+        } }
+    }
+}
+
+// Names and values side by side.
+export component Facts inherits Rectangle {
+    in property <[Fact]> facts;
+    in property <int> columns: 3;
+    height: ceil(root.facts.length / root.columns) * 48px;
+    for f[i] in root.facts: VerticalLayout {
+        x: mod(i, root.columns) * root.width / root.columns;
+        y: floor(i / root.columns) * 48px;
+        width: root.width / root.columns - 14px; height: 40px; spacing: 2px;
+        Hint { text: f.name; wrap: no-wrap; overflow: elide; }
+        Body { text: f.value; overflow: elide; color: f.level > 0 ? Theme.level(f.level) : Theme.text; font-weight: f.level > 0 ? 600 : 400; }
+    }
+}
+
+export component TableView inherits VerticalLayout {
+    in property <Table> t;
+    spacing: 4px;
+    Strong { text: root.t.heading; }
+    if root.t.help != "": Hint { text: root.t.help; }
+    HorizontalLayout {
+        spacing: 14px; height: 24px;
+        Hint { text: root.t.head.a; horizontal-stretch: 1; vertical-alignment: center; }
+        if root.t.head.b != "": Hint { text: root.t.head.b; width: 240px; vertical-alignment: center; }
+        if root.t.head.c != "": Hint { text: root.t.head.c; width: 130px; vertical-alignment: center; }
+        if root.t.head.d != "": Hint { text: root.t.head.d; width: 90px; horizontal-alignment: right; vertical-alignment: center; }
+    }
+    for r in root.t.rows: VerticalLayout {
+        Line { }
+        HorizontalLayout {
+            spacing: 14px; height: 30px;
+            Body { text: r.a; horizontal-stretch: 1; overflow: elide; min-width: 0px; }
+            if root.t.head.b != "": Body { text: r.b; width: 240px; overflow: elide; }
+            if root.t.head.c != "": Body { text: r.c; width: 130px; overflow: elide; }
+            if root.t.head.d != "": Body { text: r.d; width: 90px; horizontal-alignment: right; }
+        }
+    }
+}
+
+// Longer text that can be scrolled.
+export component Paper inherits Rectangle {
+    in property <string> text;
+    background: Theme.inset; border-radius: 4px; min-height: 120px;
+    scroll := ScrollView {
+        content-width: self.visible-width;
+        content-height: inner.preferred-height;
+        inner := VerticalLayout {
+            padding: 12px;
+            Text { width: scroll.visible-width - 24px; text: root.text; color: Theme.text; font-family: "Ubuntu Mono"; font-size: 13px; wrap: word-wrap; }
+        }
+    }
+}
