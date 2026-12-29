@@ -19,6 +19,9 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::time::Duration;
 
+/// The release tag, see `build.rs`.
+pub const VERSION: &str = env!("RESGUARD_VERSION");
+
 const HELP: &str = "Resguard - resource monitor and limiter for the Ubuntu taskbar
 
   resguard                 start in the taskbar (or open the window when it runs already)
@@ -27,7 +30,8 @@ const HELP: &str = "Resguard - resource monitor and limiter for the Ubuntu taskb
   resguard status          print the taskbar text
   resguard test-warning    show a test warning
   resguard clear-limits    remove all active limits
-  resguard quit            stop";
+  resguard quit            stop
+  resguard --version       print the version";
 
 fn socket_path() -> PathBuf {
     if let Some(p) = std::env::var_os("RESGUARD_SOCKET") {
@@ -120,6 +124,10 @@ fn run() -> Result<(), String> {
     match first {
         Some("-h" | "--help" | "help") => {
             println!("{HELP}");
+            return Ok(());
+        }
+        Some("-V" | "--version" | "version") => {
+            println!("resguard {VERSION}");
             return Ok(());
         }
         Some("clear-limits") => {

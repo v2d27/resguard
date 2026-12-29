@@ -1,5 +1,5 @@
 import { ScrollView, Slider, SpinBox, LineEdit, Palette } from "std-widgets.slint";
-import { Theme, Body, Hint, Strong, Title, Card, Pill, Action, Toggle, Choice } from "theme.slint";
+import { Theme, Body, Hint, Strong, Title, Line, Press, Section, Action, Toggle, Choice, Tabs } from "theme.slint";
 
 export struct MetricView {
     name: string, label: string, percent: float, percent-text: string, value-text: string,
@@ -49,36 +49,42 @@ export global Api {
 
 component NavItem inherits Rectangle {
     in property <string> text;
+    in property <image> icon;
     in property <bool> active;
+    in property <bool> collapsed;
+    out property <bool> has-hover: press.has-hover;
     callback clicked;
-    height: 44px;
-    border-radius: 9px;
-    background: active ? Theme.accent-bg : t.has-hover ? Theme.track.with-alpha(50%) : transparent;
+    height: 36px;
+    border-radius: 4px;
+    background: active ? Theme.selected : press.has-hover ? Theme.hover : transparent;
     accessible-role: tab;
     accessible-label: root.text;
+    accessible-checked: root.active;
     accessible-action-default => { root.clicked(); }
-    Rectangle { x: 0; width: 4px; height: 22px; border-radius: 2px; background: root.active ? Theme.accent : transparent; }
-    HorizontalLayout {
-        padding-left: 18px; padding-right: 10px;
-        Text {
-            text: root.text; font-size: 16px; font-weight: root.active ? 700 : 500; vertical-alignment: center;
-            color: root.active ? Theme.text : Theme.soft;
-        }
+    Image {
+        x: 10px; width: 20px; height: 20px;
+        source: root.icon; colorize: root.active ? Theme.text : Theme.soft;
     }
-    t := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    if !root.collapsed: Text {
+        x: 42px; width: parent.width - 50px; height: parent.height;
+        text: root.text; font-size: 14px; font-weight: root.active ? 600 : 400; vertical-alignment: center; overflow: elide;
+        color: root.active ? Theme.text : Theme.soft;
+    }
+    press := Press { clicked => { root.clicked(); } }
 }
 
 component Page inherits Rectangle {
     in property <string> heading;
     in property <string> intro;
+    in property <color> intro-color: Theme.soft;
     VerticalLayout {
         ScrollView {
             VerticalLayout {
-                padding: 26px; spacing: 16px; alignment: start;
+                padding: 28px; padding-top: 22px; spacing: 24px; alignment: start;
                 VerticalLayout {
-                    spacing: 6px;
+                    spacing: 4px;
                     Title { text: root.heading; }
-                    Hint { text: root.intro; font-size: 15px; }
+                    if root.intro != "": Hint { text: root.intro; color: root.intro-color; font-size: 14px; }
                 }
                 @children
             }
@@ -86,44 +92,61 @@ component Page inherits Rectangle {
     }
 }
 
-component Bar inherits Rectangle {
-    in property <float> value; // 0..100
-    in property <color> tint;
-    in property <float> warn: 0;
-    in property <float> critical: 0;
-    height: 12px;
-    border-radius: 6px;
-    background: Theme.track;
-    Rectangle { x: 0; width: parent.width * clamp(root.value, 0, 100) / 100; border-radius: 6px; background: root.tint; }
-    if root.warn > 0: Rectangle { x: parent.width * root.warn / 100; width: 2px; height: 18px; background: Theme.warn; }
-    if root.critical > 0: Rectangle { x: parent.width * root.critical / 100; width: 2px; height: 18px; background: Theme.critical; }
+// Usage over time. Steps without gaps, and the two levels as lines, so that the distance to a warning is visible.
+component Trend inherits Rectangle {
+    in property <[float]> values;
+    in property <float> warn;
+    in property <float> critical;
+    clip: true;
+    for v[i] in root.values: Rectangle {
+        property <int> level: v >= root.critical ? 2 : v >= root.warn ? 1 : 0;
+        x: floor(root.width * i / root.values.length / 1px) * 1px;
+        // One pixel more than needed: no seams between the steps.
+        width: ceil(root.width / root.values.length / 1px) * 1px + 1px;
+        height: max(2px, root.height * v / 100);
+        y: root.height - self.height;
+        background: Theme.level-fill(level);
+        Rectangle { y: 0; height: 2px; background: Theme.level(level); }
+    }
+    Rectangle { y: root.height * (1 - root.warn / 100); height: 1px; background: Theme.warn.with-alpha(55%); }
+    Rectangle { y: root.height * (1 - root.critical / 100); height: 1px; background: Theme.critical.with-alpha(55%); }
+    Line { y: root.height - 1px; background: Theme.edge; }
 }
 
-component MetricCard inherits Card {
+// All lanes share one time axis: a peak in one can be compared with the others.
+component Lane inherits HorizontalLayout {
     in property <MetricView> m;
     in property <bool> as-value;
-    horizontal-stretch: 1;
-    HorizontalLayout {
-        Strong { text: root.m.name; horizontal-stretch: 1; }
-        Pill { text: root.m.level-text; tint: Theme.level(root.m.level); }
-    }
-    Text {
-        text: root.as-value ? root.m.value-text : root.m.percent-text;
-        color: Theme.text; font-weight: 700; font-size: root.as-value ? 26px : 38px; height: 46px; vertical-alignment: center;
-    }
-    Bar { value: root.m.percent; tint: Theme.level(root.m.level); warn: root.m.warn; critical: root.m.critical; }
-    Hint { text: root.as-value ? @tr("{} used", root.m.percent-text) : root.m.value-text; }
-    Rectangle {
-        height: 44px;
-        for v[i] in root.m.history: Rectangle {
-            x: parent.width * i / root.m.history.length;
-            width: max(1px, parent.width / root.m.history.length - 1.5px);
-            height: max(2px, parent.height * v / 100);
-            y: parent.height - self.height;
-            border-radius: 1px;
-            background: v >= root.m.critical ? Theme.critical : v >= root.m.warn ? Theme.warn : Theme.accent;
+    spacing: 20px; height: 60px;
+    VerticalLayout {
+        width: 130px; alignment: center; spacing: 2px;
+        Body { text: root.m.name; font-weight: 600; overflow: elide; }
+        Hint {
+            text: root.m.level-text; font-weight: root.m.level > 0 ? 600 : 400;
+            color: root.m.level > 0 ? Theme.level(root.m.level) : Theme.soft;
         }
     }
+    VerticalLayout {
+        width: 170px; alignment: center;
+        Text {
+            text: root.as-value ? root.m.value-text : root.m.percent-text;
+            color: root.m.level > 0 ? Theme.level(root.m.level) : Theme.text;
+            font-size: root.as-value ? 18px : 24px; font-weight: 600; height: 30px; vertical-alignment: center;
+        }
+        Hint { text: root.as-value ? @tr("{} used", root.m.percent-text) : root.m.value-text; }
+    }
+    Trend { values: root.m.history; warn: root.m.warn; critical: root.m.critical; }
+}
+
+// Heading of a table; the widths are the ones of the rows.
+component TableHead inherits HorizontalLayout {
+    in property <string> name;
+    in property <length> action-width: 110px;
+    spacing: 14px; height: 24px;
+    Hint { text: root.name; horizontal-stretch: 1; vertical-alignment: center; }
+    Hint { text: @tr("Memory"); width: 90px; horizontal-alignment: right; vertical-alignment: center; }
+    Hint { text: @tr("Processor"); width: 80px; horizontal-alignment: right; vertical-alignment: center; }
+    Rectangle { width: root.action-width; }
 }
 
 component SlideRow inherits HorizontalLayout {
@@ -139,9 +162,9 @@ component SlideRow inherits HorizontalLayout {
     changed value => { live = value; }
     spacing: 18px;
     VerticalLayout {
-        width: 250px; alignment: center;
-        Body { text: root.label; font-weight: 600; }
-        Hint { text: root.help; font-size: 13px; }
+        width: 260px; alignment: center;
+        Body { text: root.label; font-weight: 500; }
+        Hint { text: root.help; }
     }
     VerticalLayout {
         alignment: center; horizontal-stretch: 1;
@@ -152,7 +175,7 @@ component SlideRow inherits HorizontalLayout {
             released(v) => { root.live = root.commit(round(v)); }
         }
     }
-    Body { text: root.describe(root.live); width: 165px; font-weight: 600; }
+    Body { text: root.describe(root.live); width: 150px; }
 }
 
 component SwitchRow inherits HorizontalLayout {
@@ -163,7 +186,7 @@ component SwitchRow inherits HorizontalLayout {
     spacing: 16px;
     VerticalLayout {
         horizontal-stretch: 1; alignment: center; spacing: 2px;
-        Body { text: root.label; font-weight: 600; }
+        Body { text: root.label; font-weight: 500; }
         if root.help != "": Hint { text: root.help; }
     }
     VerticalLayout { alignment: center; Toggle { checked: root.checked; label: root.label; toggled(v) => { root.toggled(v); } } }
@@ -178,7 +201,7 @@ component ChoiceRow inherits HorizontalLayout {
     spacing: 16px;
     VerticalLayout {
         horizontal-stretch: 1; alignment: center; spacing: 2px;
-        Body { text: root.label; font-weight: 600; }
+        Body { text: root.label; font-weight: 500; }
         if root.help != "": Hint { text: root.help; }
     }
     VerticalLayout { alignment: center; Choice { options: root.options; current: root.current; chosen(i) => { root.chosen(i); } } }
@@ -195,7 +218,7 @@ component NumberRow inherits HorizontalLayout {
     spacing: 16px;
     VerticalLayout {
         horizontal-stretch: 1; alignment: center; spacing: 2px;
-        Body { text: root.label; font-weight: 600; }
+        Body { text: root.label; font-weight: 500; }
         if root.help != "": Hint { text: root.help; }
     }
     VerticalLayout {
@@ -215,15 +238,15 @@ component ProcessRow inherits HorizontalLayout {
         horizontal-stretch: 1; alignment: center; spacing: 2px;
         Body { text: root.p.name; font-weight: 600; overflow: elide; }
         if root.p.reason != "": Hint { text: root.p.reason; color: Theme.warn; }
-        Hint { text: root.p.detail; }
+        Hint { text: root.p.detail; overflow: elide; wrap: no-wrap; }
     }
-    Body { text: root.p.memory; width: 90px; horizontal-alignment: right; font-weight: 600; }
-    Body { text: root.p.cpu; width: 90px; horizontal-alignment: right; }
+    Body { text: root.p.memory; width: 90px; horizontal-alignment: right; }
+    Body { text: root.p.cpu; width: 80px; horizontal-alignment: right; }
     VerticalLayout {
-        width: 160px; alignment: center;
-        if root.p.protected: Hint { text: @tr("Protected"); horizontal-alignment: center; }
-        if !root.p.protected: Action {
-            enabled: root.p.state != 1;
+        width: 130px; alignment: center;
+        if root.p.protected: Hint { text: @tr("Protected"); horizontal-alignment: right; }
+        if !root.p.protected: HorizontalLayout { alignment: LayoutAlignment.end; Action {
+            enabled: root.p.state != 1; quiet: true;
             danger: root.confirming || root.p.state == 2;
             text: root.p.state == 1 ? @tr("Ending…") : root.p.state == 2 ? @tr("Force to end") : root.confirming ? @tr("Really end?") : @tr("End");
             clicked => {
@@ -231,7 +254,7 @@ component ProcessRow inherits HorizontalLayout {
                 else if (root.confirming) { root.end(false); }
                 else { root.ask(); }
             }
-        }
+        } }
     }
 }
 
@@ -240,7 +263,14 @@ export component Dashboard inherits Window {
     in property <string> font;
     icon: @image-url("icon.svg");
     in property <bool> dark: true;
+    // 0 overview, 6 processes, 1 limits, 2 warnings, 4 free disk space, 5 settings
     in-out property <int> tab: 0;
+    // 0 general, 1 system
+    in-out property <int> settings-tab: 0;
+    in property <bool> collapsed;
+    // Name of the page under the mouse, while the sidebar shows only symbols.
+    property <string> tip-text;
+    property <length> tip-y;
     in property <bool> as-value;
     in property <string> summary;
     in property <int> summary-level;
@@ -277,84 +307,126 @@ export component Dashboard inherits Window {
     in property <bool> autostart;
     in property <bool> keep-limits;
     in property <string> config-path;
+    in property <string> version;
     in-out property <string> confirm-close;
     in-out property <int> confirm-clean: -1;
     in-out property <bool> confirm-reset;
 
     init => { Theme.dark = root.dark; Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
     changed dark => { Theme.dark = root.dark; Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
-    changed tab => { root.confirm-close = ""; root.confirm-clean = -1; root.confirm-reset = false; root.confirm-end = -1; Api.tab-opened(root.tab); }
+    changed tab => { root.confirm-close = ""; root.confirm-clean = -1; root.confirm-reset = false; root.confirm-end = -1; root.page-opened(); }
+    changed settings-tab => { root.page-opened(); }
+    function page-opened() { Api.tab-opened(root.tab == 5 && root.settings-tab == 1 ? 3 : root.tab); }
+
+    function show-tip(on: bool, text: string, y: length) {
+        if (on && root.collapsed) { root.tip-text = text; root.tip-y = y; }
+        else if (root.tip-text == text) { root.tip-text = ""; }
+    }
 
     background: Theme.bg;
-    default-font-size: 15px;
+    default-font-size: 14px;
     default-font-family: root.font;
     min-width: 900px; min-height: 560px;
 
     HorizontalLayout {
-        Rectangle {
-            width: 210px;
-            background: Theme.side;
+        side := Rectangle {
+            width: root.collapsed ? 57px : 208px;
+            clip: true;
+            animate width { duration: 160ms; easing: ease-out; }
             VerticalLayout {
-                padding: 16px; spacing: 6px; alignment: start;
-                Text { text: "Resguard"; color: Theme.text; font-size: 22px; font-weight: 700; height: 46px; vertical-alignment: center; }
+                padding: 8px; padding-right: 9px; spacing: 2px;
+                Rectangle {
+                    height: 44px;
+                    if !root.collapsed: Text { x: 10px; text: "Resguard"; color: Theme.text; font-size: 16px; font-weight: 600; }
+                    Rectangle {
+                        x: root.collapsed ? 0px : parent.width - self.width; width: 40px; height: 36px; border-radius: 4px;
+                        background: fold.has-hover ? Theme.hover : transparent;
+                        accessible-role: button;
+                        accessible-label: root.collapsed ? @tr("Expand sidebar") : @tr("Collapse sidebar");
+                        accessible-action-default => { fold.clicked(); }
+                        Image { width: 20px; height: 20px; source: @image-url("icons/sidebar.svg"); colorize: Theme.soft; }
+                        fold := Press { clicked => { root.tip-text = ""; Api.option("sidebar", root.collapsed ? 0 : 1); } }
+                    }
+                }
                 for t in [
-                    { id: 0, text: @tr("Overview") }, { id: 6, text: @tr("Processes") }, { id: 1, text: @tr("Limits") },
-                    { id: 2, text: @tr("Warnings") }, { id: 3, text: @tr("Ubuntu settings") },
-                    { id: 4, text: @tr("Free disk space") }, { id: 5, text: @tr("Options") },
-                ]:
-                    NavItem { text: t.text; active: root.tab == t.id; clicked => { root.tab = t.id; } }
+                    { id: 0, text: @tr("Overview"), icon: @image-url("icons/overview.svg") },
+                    { id: 6, text: @tr("Processes"), icon: @image-url("icons/processes.svg") },
+                    { id: 1, text: @tr("Limits"), icon: @image-url("icons/limits.svg") },
+                    { id: 2, text: @tr("Warnings"), icon: @image-url("icons/warnings.svg") },
+                    { id: 4, text: @tr("Free disk space"), icon: @image-url("icons/disk.svg") },
+                ]: n := NavItem {
+                    text: t.text; icon: t.icon; active: root.tab == t.id; collapsed: root.collapsed;
+                    clicked => { root.tab = t.id; }
+                    changed has-hover => { root.show-tip(self.has-hover, t.text, self.absolute-position.y); }
+                }
+                Rectangle { vertical-stretch: 1; }
+                NavItem {
+                    text: @tr("Settings"); icon: @image-url("icons/settings.svg"); active: root.tab == 5; collapsed: root.collapsed;
+                    clicked => { root.tab = 5; }
+                    changed has-hover => { root.show-tip(self.has-hover, self.text, self.absolute-position.y); }
+                }
+                if !root.collapsed: Hint {
+                    text: "  " + @tr("Version {}", root.version); height: 24px; vertical-alignment: center; wrap: no-wrap; font-size: 12px;
+                }
             }
             Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
         }
         VerticalLayout {
             if root.message != "": Rectangle {
-                height: 46px;
+                height: 40px;
                 background: (root.message-bad ? Theme.critical : Theme.ok).with-alpha(18%);
                 HorizontalLayout {
-                    padding-left: 26px; padding-right: 26px;
-                    Text { text: root.message; color: Theme.text; font-size: 15px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                    padding-left: 28px; padding-right: 28px;
+                    Text { text: root.message; color: Theme.text; font-size: 14px; font-weight: 500; vertical-alignment: center; overflow: elide; }
                 }
             }
 
             if root.tab == 0: Page {
                 heading: @tr("Overview");
                 intro: root.summary;
-                HorizontalLayout {
-                    alignment: start;
-                    Choice { options: [@tr("Percentage"), @tr("Used / maximum")]; current: root.as-value ? 1 : 0; chosen(i) => { Api.choose-format(i); } }
-                }
-                for row in ceil(root.metrics.length / 3): HorizontalLayout {
-                    spacing: 16px;
-                    for col in 3: Rectangle {
-                        horizontal-stretch: 1;
-                        preferred-width: 0px;
-                        height: 226px;
-                        if row * 3 + col < root.metrics.length: MetricCard { width: parent.width; height: parent.height; m: root.metrics[row * 3 + col]; as-value: root.as-value; }
-                    }
-                }
-                Card {
+                intro-color: root.summary-level > 0 ? Theme.level(root.summary-level) : Theme.soft;
+                VerticalLayout {
+                    spacing: 8px;
                     HorizontalLayout {
-                        spacing: 14px;
-                        Strong { text: @tr("Apps using the most memory"); horizontal-stretch: 1; }
-                        Hint { text: @tr("Memory"); width: 90px; horizontal-alignment: right; }
-                        Hint { text: @tr("Processor"); width: 90px; horizontal-alignment: right; }
-                        Rectangle { width: 130px; }
+                        Strong { text: @tr("Usage"); horizontal-stretch: 1; }
+                        Choice { options: [@tr("Percentage"), @tr("Used / maximum")]; current: root.as-value ? 1 : 0; chosen(i) => { Api.choose-format(i); } }
                     }
-                    for a in root.apps: HorizontalLayout {
-                        spacing: 14px; height: 40px;
-                        Body { text: a.name; width: 230px; overflow: elide; }
-                        VerticalLayout { alignment: center; horizontal-stretch: 1; Bar { value: a.share; tint: Theme.accent; } }
-                        Body { text: a.memory; width: 90px; horizontal-alignment: right; font-weight: 600; }
-                        Body { text: a.cpu; width: 90px; horizontal-alignment: right; }
-                        VerticalLayout {
-                            width: 130px; alignment: center;
-                            if a.closable: Action {
-                                danger: root.confirm-close == a.name;
-                                text: root.confirm-close == a.name ? @tr("Really close?") : @tr("Close");
-                                clicked => {
-                                    if (root.confirm-close == a.name) { root.confirm-close = ""; Api.close-app(a.name); }
-                                    else { root.confirm-close = a.name; }
+                    for m in root.metrics: VerticalLayout {
+                        spacing: 8px;
+                        Line { }
+                        Lane { m: m; as-value: root.as-value; }
+                    }
+                    Line { }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    Strong { text: @tr("Apps using the most memory"); }
+                    TableHead { name: @tr("App"); }
+                    for a in root.apps: VerticalLayout {
+                        Line { }
+                        HorizontalLayout {
+                            spacing: 14px; height: 38px;
+                            Body { text: a.name; horizontal-stretch: 1; overflow: elide; }
+                            VerticalLayout {
+                                alignment: center; width: 140px;
+                                Rectangle {
+                                    height: 6px; background: Theme.trend-fill;
+                                    Rectangle { x: 0; width: parent.width * clamp(a.share, 0, 100) / 100; background: Theme.trend; }
                                 }
+                            }
+                            Body { text: a.memory; width: 90px; horizontal-alignment: right; }
+                            Body { text: a.cpu; width: 80px; horizontal-alignment: right; }
+                            VerticalLayout {
+                                width: 110px; alignment: center;
+                                if a.closable: HorizontalLayout { alignment: end; Action {
+                                    quiet: true;
+                                    danger: root.confirm-close == a.name;
+                                    text: root.confirm-close == a.name ? @tr("Really close?") : @tr("Close");
+                                    clicked => {
+                                        if (root.confirm-close == a.name) { root.confirm-close = ""; Api.close-app(a.name); }
+                                        else { root.confirm-close = a.name; }
+                                    }
+                                } }
                             }
                         }
                     }
@@ -364,28 +436,37 @@ export component Dashboard inherits Window {
             if root.tab == 6: Page {
                 heading: @tr("Processes");
                 intro: @tr("End a process that takes too much. Unsaved work in it is lost.");
-                Card {
-                    gap: 14px;
+                VerticalLayout {
+                    spacing: 8px;
                     Strong { text: @tr("Suggested to end"); }
                     if root.suggested.length == 0: Hint { text: @tr("Nothing stands out now."); }
-                    for p in root.suggested: ProcessRow {
-                        p: p; confirming: root.confirm-end == p.pid;
-                        ask => { root.confirm-end = p.pid; }
-                        end(force) => { root.confirm-end = -1; Api.end-process(p.pid, force); }
+                    for p in root.suggested: VerticalLayout {
+                        spacing: 8px;
+                        Line { }
+                        ProcessRow {
+                            p: p; confirming: root.confirm-end == p.pid;
+                            ask => { root.confirm-end = p.pid; }
+                            end(force) => { root.confirm-end = -1; Api.end-process(p.pid, force); }
+                        }
                     }
                 }
-                Card {
-                    gap: 14px;
+                VerticalLayout {
+                    spacing: 8px;
                     HorizontalLayout {
-                        spacing: 14px;
+                        spacing: 12px;
                         Strong { text: @tr("All my processes"); horizontal-stretch: 1; }
-                        VerticalLayout { alignment: center; LineEdit { width: 220px; placeholder-text: @tr("Find by name"); edited(t) => { Api.find-process(t); } } }
+                        VerticalLayout { alignment: center; LineEdit { width: 220px; height: 32px; placeholder-text: @tr("Find by name"); edited(t) => { Api.find-process(t); } } }
                         Choice { options: [@tr("Memory"), @tr("Processor")]; current: root.process-sort; chosen(i) => { Api.sort-processes(i); } }
                     }
-                    for p in root.processes: ProcessRow {
-                        p: p; confirming: root.confirm-end == p.pid;
-                        ask => { root.confirm-end = p.pid; }
-                        end(force) => { root.confirm-end = -1; Api.end-process(p.pid, force); }
+                    TableHead { name: @tr("Process"); action-width: 130px; }
+                    for p in root.processes: VerticalLayout {
+                        spacing: 8px;
+                        Line { }
+                        ProcessRow {
+                            p: p; confirming: root.confirm-end == p.pid;
+                            ask => { root.confirm-end = p.pid; }
+                            end(force) => { root.confirm-end = -1; Api.end-process(p.pid, force); }
+                        }
                     }
                 }
             }
@@ -393,14 +474,15 @@ export component Dashboard inherits Window {
             if root.tab == 1: Page {
                 heading: @tr("Limits");
                 intro: @tr("Stop apps from taking the whole computer. A limit works as soon as you switch it on and ends when you switch it off. No password needed.");
-                for r[i] in root.rules: Card {
+                for r[i] in root.rules: Section {
+                    Line { }
                     HorizontalLayout {
                         spacing: 16px;
                         VerticalLayout {
                             horizontal-stretch: 1; spacing: 4px;
                             Strong { text: r.name; }
                             Hint { text: r.help; }
-                            Hint { text: i < root.rule-now.length ? root.rule-now[i] : ""; color: Theme.text; }
+                            if i < root.rule-now.length && root.rule-now[i] != "": Hint { text: root.rule-now[i]; color: Theme.text; }
                         }
                         VerticalLayout { alignment: start; Toggle { checked: r.enabled; label: r.name; toggled(v) => { Api.rule-enable(i, v); } } }
                     }
@@ -409,7 +491,6 @@ export component Dashboard inherits Window {
                         Body { text: @tr("Quick choice:"); }
                         for p[k] in root.presets: Action { text: p; clicked => { Api.preset(k); } }
                     }
-                    if r.enabled: Rectangle { height: 1px; background: Theme.line; }
                     if r.enabled: SlideRow {
                         label: @tr("Processor"); help: @tr("Most it may use"); minimum: 10; value: r.cpu;
                         describe(v) => { Api.rule-text("cpu", v) } commit(v) => { Api.rule-set(i, "cpu", v) }
@@ -431,7 +512,8 @@ export component Dashboard inherits Window {
                         describe(v) => { Api.rule-text("priority", v) } commit(v) => { Api.rule-set(i, "priority", v) }
                     }
                 }
-                Card {
+                Section {
+                    Line { }
                     SwitchRow {
                         label: @tr("Keep limits after quitting Resguard"); help: @tr("Otherwise all limits are removed when you quit.");
                         checked: root.keep-limits; toggled(v) => { Api.option("keep-limits", v ? 1 : 0); }
@@ -442,14 +524,15 @@ export component Dashboard inherits Window {
             if root.tab == 2: Page {
                 heading: @tr("Warnings");
                 intro: @tr("A small window appears under the taskbar when usage stays above a level.");
-                Card {
-                    gap: 16px;
+                Section {
+                    Line { }
                     SwitchRow { label: @tr("Show warnings"); checked: root.alerts-on; toggled(v) => { Api.option("alerts", v ? 1 : 0); } }
                     SwitchRow { label: @tr("Warning tooltip"); help: @tr("Shown by Resguard, with the heaviest apps."); checked: root.tooltip-on; toggled(v) => { Api.option("tooltip", v ? 1 : 0); } }
                     SwitchRow { label: @tr("Ubuntu notification"); help: @tr("Also kept in the notification list."); checked: root.notification-on; toggled(v) => { Api.option("notification", v ? 1 : 0); } }
-                    HorizontalLayout { alignment: start; Action { text: @tr("Show a test warning"); primary: true; clicked => { Api.test-warning(); } } }
+                    HorizontalLayout { alignment: start; Action { text: @tr("Show a test warning"); clicked => { Api.test-warning(); } } }
                 }
-                for m[i] in root.metrics: Card {
+                for m[i] in root.metrics: Section {
+                    Line { }
                     SwitchRow { label: m.name; help: @tr("Now: {}", m.percent-text); checked: m.alert; toggled(v) => { Api.metric-alert(i, v); } }
                     if m.alert: SlideRow {
                         label: @tr("Warning"); help: @tr("Orange"); minimum: 5; step: 1; value: m.warn;
@@ -460,8 +543,8 @@ export component Dashboard inherits Window {
                         describe(v) => { round(v) + "%" } commit(v) => { Api.metric-level(i, true, v) }
                     }
                 }
-                Card {
-                    gap: 16px;
+                Section {
+                    heading: @tr("Timing and position");
                     NumberRow { label: @tr("Wait before warning"); help: @tr("Short peaks are ignored."); unit: @tr("seconds"); minimum: 0; maximum: 600; value: root.hold; edited(v) => { Api.option("hold", v); } }
                     NumberRow { label: @tr("Warn again after"); unit: @tr("minutes"); minimum: 1; maximum: 1440; value: root.repeat; edited(v) => { Api.option("repeat", v); } }
                     NumberRow { label: @tr("Hide the tooltip after"); unit: @tr("seconds"); minimum: 2; maximum: 600; value: root.visible-secs; edited(v) => { Api.option("visible", v); } }
@@ -470,54 +553,20 @@ export component Dashboard inherits Window {
                 }
             }
 
-            if root.tab == 3: Page {
-                heading: @tr("Ubuntu settings");
-                intro: @tr("Settings of Ubuntu itself that help against freezes. They stay after a restart. Ubuntu asks for an administrator password.");
-                Card {
-                    gap: 18px;
-                    for s[i] in root.settings: HorizontalLayout {
-                        spacing: 16px;
-                        VerticalLayout {
-                            horizontal-stretch: 1; spacing: 3px; alignment: center;
-                            Body { text: s.name; font-weight: 600; }
-                            Hint { text: s.help; }
-                            Hint { text: @tr("Now: {}    Recommended: {}", s.current, s.recommended + (s.unit != "" ? " " + s.unit : "")); color: Theme.text; }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            SpinBox { width: 130px; minimum: s.minimum; maximum: s.maximum; value: s.value; edited(v) => { Api.system-value(i, v); } }
-                        }
-                        Body { text: s.unit; width: 36px; }
-                    }
-                }
-                Card {
-                    Strong { text: root.system-preview == "" ? @tr("No changes selected") : @tr("These commands will run"); }
-                    if root.system-preview != "": Rectangle {
-                        background: Theme.bg; border-radius: 8px;
-                        VerticalLayout { padding: 14px; Text { text: root.system-preview; color: Theme.text; font-family: "Ubuntu Mono"; font-size: 14px; wrap: word-wrap; } }
-                    }
-                    HorizontalLayout {
-                        spacing: 12px; alignment: start;
-                        Action { text: @tr("Use recommended values"); clicked => { Api.system-recommended(); } }
-                        Action { text: root.system-busy ? @tr("Waiting for password…") : @tr("Apply"); primary: true; enabled: root.system-preview != "" && !root.system-busy; clicked => { Api.system-apply(); } }
-                        if root.system-installed: Action { text: @tr("Undo all"); danger: true; enabled: !root.system-busy; clicked => { Api.system-undo(); } }
-                    }
-                }
-            }
-
             if root.tab == 4: Page {
                 heading: @tr("Free disk space");
                 intro: @tr("Remove files that are safe to lose. Nothing is removed until you confirm.");
-                for c[i] in root.cleanup: Card {
+                for c[i] in root.cleanup: Section {
+                    Line { }
                     HorizontalLayout {
                         spacing: 16px;
                         VerticalLayout {
                             horizontal-stretch: 1; spacing: 4px; alignment: center;
-                            Strong { text: c.name; }
+                            Body { text: c.name; font-weight: 600; }
                             Hint { text: c.help; }
                             if c.state != "": Hint { text: c.state; color: Theme.text; }
                         }
-                        Strong { text: c.size; width: 100px; horizontal-alignment: right; }
+                        Body { text: c.size; width: 100px; horizontal-alignment: right; }
                         VerticalLayout {
                             alignment: center; width: 150px;
                             Action {
@@ -535,47 +584,87 @@ export component Dashboard inherits Window {
             }
 
             if root.tab == 5: Page {
-                heading: @tr("Options");
-                intro: @tr("Changes are saved right away.");
-                Card {
-                    gap: 16px;
-                    Strong { text: @tr("Taskbar"); }
-                    ChoiceRow { label: @tr("Show usage as"); options: [@tr("Percentage"), @tr("Used / maximum")]; current: root.as-value ? 1 : 0; chosen(i) => { Api.choose-format(i); } }
-                    if root.login-needed: Rectangle {
-                        border-radius: 8px;
-                        background: Theme.warn.with-alpha(16%);
-                        VerticalLayout {
-                            padding: 12px;
-                            Text { text: @tr("Log out of Ubuntu and in again once. Until then the taskbar shows names instead of symbols, and a left click opens the menu."); color: Theme.warn; font-size: 15px; font-weight: 600; wrap: word-wrap; }
+                heading: @tr("Settings");
+                Tabs { options: [@tr("General"), @tr("System")]; current: root.settings-tab; chosen(i) => { root.settings-tab = i; } }
+                if root.settings-tab == 0: VerticalLayout {
+                    spacing: 28px;
+                    Section {
+                        heading: @tr("Taskbar");
+                        ChoiceRow { label: @tr("Show usage as"); options: [@tr("Percentage"), @tr("Used / maximum")]; current: root.as-value ? 1 : 0; chosen(i) => { Api.choose-format(i); } }
+                        if root.login-needed: Rectangle {
+                            border-radius: 4px;
+                            background: Theme.warn.with-alpha(16%);
+                            VerticalLayout {
+                                padding: 12px;
+                                Text { text: @tr("Log out of Ubuntu and in again once. Until then the taskbar shows names instead of symbols, and a left click opens the menu."); color: Theme.warn; font-size: 14px; font-weight: 500; wrap: word-wrap; }
+                            }
+                        }
+                        ChoiceRow { label: @tr("In front of the numbers"); options: [@tr("Symbols"), @tr("Names")]; current: root.labels; chosen(i) => { Api.option("labels", i); } }
+                        ChoiceRow { label: @tr("Left click on the taskbar text"); help: @tr("Right click opens the menu."); options: [@tr("Switch format"), @tr("Open the window")]; current: root.click; chosen(i) => { Api.option("click", i); } }
+                        for m[i] in root.metrics: SwitchRow { label: m.name; help: @tr("Short name: {}", m.label); checked: m.in-panel; toggled(v) => { Api.metric-panel(i, v); } }
+                    }
+                    Section {
+                        heading: @tr("Window and language");
+                        ChoiceRow { label: @tr("Colours"); options: [@tr("Dark"), @tr("Light")]; current: root.dark ? 0 : 1; chosen(i) => { Api.option("theme", i); } }
+                        ChoiceRow { label: @tr("Language"); options: [@tr("Same as Ubuntu"), "English", "Tiếng Việt"]; current: root.language; chosen(i) => { Api.option("language", i); } }
+                        NumberRow { label: @tr("Measure every"); help: @tr("For the taskbar. A higher number uses less power."); unit: @tr("seconds"); minimum: 1; maximum: 3600; value: root.refresh-secs; edited(v) => { Api.option("refresh", v); } }
+                        NumberRow { label: @tr("Measure while this window is open"); unit: @tr("seconds"); minimum: 1; maximum: 3600; value: root.window-refresh-secs; edited(v) => { Api.option("window-refresh", v); } }
+                        SwitchRow { label: @tr("Start when I log in"); checked: root.autostart; toggled(v) => { Api.option("autostart", v ? 1 : 0); } }
+                    }
+                    Section {
+                        heading: @tr("All settings");
+                        Hint { text: @tr("Names, app groups, extra disks, clean-up commands and presets are in this file:") + "\n" + root.config-path; }
+                        HorizontalLayout {
+                            spacing: 12px; alignment: start;
+                            Action { text: @tr("Open settings file"); clicked => { Api.open-config(); } }
+                            Action {
+                                text: root.confirm-reset ? @tr("Really reset?") : @tr("Reset to defaults"); danger: root.confirm-reset;
+                                clicked => { if (root.confirm-reset) { root.confirm-reset = false; Api.reset-config(); } else { root.confirm-reset = true; } }
+                            }
                         }
                     }
-                    ChoiceRow { label: @tr("In front of the numbers"); options: [@tr("Symbols"), @tr("Names")]; current: root.labels; chosen(i) => { Api.option("labels", i); } }
-                    ChoiceRow { label: @tr("Left click on the taskbar text"); help: @tr("Right click opens the menu."); options: [@tr("Switch format"), @tr("Open the window")]; current: root.click; chosen(i) => { Api.option("click", i); } }
-                    for m[i] in root.metrics: SwitchRow { label: m.name; help: @tr("Short name: {}", m.label); checked: m.in-panel; toggled(v) => { Api.metric-panel(i, v); } }
                 }
-                Card {
-                    gap: 16px;
-                    Strong { text: @tr("General"); }
-                    ChoiceRow { label: @tr("Colours"); options: [@tr("Dark"), @tr("Light")]; current: root.dark ? 0 : 1; chosen(i) => { Api.option("theme", i); } }
-                    ChoiceRow { label: @tr("Language"); options: [@tr("Same as Ubuntu"), "English", "Tiếng Việt"]; current: root.language; chosen(i) => { Api.option("language", i); } }
-                    NumberRow { label: @tr("Measure every"); help: @tr("For the taskbar. A higher number uses less power."); unit: @tr("seconds"); minimum: 1; maximum: 3600; value: root.refresh-secs; edited(v) => { Api.option("refresh", v); } }
-                    NumberRow { label: @tr("Measure while this window is open"); unit: @tr("seconds"); minimum: 1; maximum: 3600; value: root.window-refresh-secs; edited(v) => { Api.option("window-refresh", v); } }
-                    SwitchRow { label: @tr("Start when I log in"); checked: root.autostart; toggled(v) => { Api.option("autostart", v ? 1 : 0); } }
-                }
-                Card {
-                    Strong { text: @tr("All settings"); }
-                    Hint { text: @tr("Names, app groups, extra disks, clean-up commands and presets are in this file:") + "\n" + root.config-path; }
-                    HorizontalLayout {
-                        spacing: 12px; alignment: start;
-                        Action { text: @tr("Open settings file"); clicked => { Api.open-config(); } }
-                        Action {
-                            text: root.confirm-reset ? @tr("Really reset?") : @tr("Reset to defaults"); danger: root.confirm-reset;
-                            clicked => { if (root.confirm-reset) { root.confirm-reset = false; Api.reset-config(); } else { root.confirm-reset = true; } }
+                if root.settings-tab == 1: VerticalLayout {
+                    spacing: 28px;
+                    Section {
+                        Hint { text: @tr("Settings of Ubuntu itself that help against freezes. They stay after a restart. Ubuntu asks for an administrator password."); font-size: 14px; }
+                        for s[i] in root.settings: HorizontalLayout {
+                            spacing: 16px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; spacing: 3px; alignment: center;
+                                Body { text: s.name; font-weight: 600; }
+                                Hint { text: s.help; }
+                                Hint { text: @tr("Now: {}    Recommended: {}", s.current, s.recommended + (s.unit != "" ? " " + s.unit : "")); color: Theme.text; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                SpinBox { width: 130px; minimum: s.minimum; maximum: s.maximum; value: s.value; edited(v) => { Api.system-value(i, v); } }
+                            }
+                            Body { text: s.unit; width: 36px; }
+                        }
+                    }
+                    Section {
+                        heading: root.system-preview == "" ? @tr("No changes selected") : @tr("These commands will run");
+                        if root.system-preview != "": Rectangle {
+                            background: Theme.inset; border-radius: 4px;
+                            VerticalLayout { padding: 14px; Text { text: root.system-preview; color: Theme.text; font-family: "Ubuntu Mono"; font-size: 14px; wrap: word-wrap; } }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px; alignment: start;
+                            Action { text: @tr("Use recommended values"); clicked => { Api.system-recommended(); } }
+                            Action { text: root.system-busy ? @tr("Waiting for password…") : @tr("Apply"); primary: true; enabled: root.system-preview != "" && !root.system-busy; clicked => { Api.system-apply(); } }
+                            if root.system-installed: Action { text: @tr("Undo all"); danger: true; enabled: !root.system-busy; clicked => { Api.system-undo(); } }
                         }
                     }
                 }
             }
         }
+    }
+
+    if root.tip-text != "": Rectangle {
+        x: 62px; y: root.tip-y + 4px; width: label.preferred-width + 20px; height: 28px;
+        border-radius: 4px; background: Theme.text;
+        label := Text { text: root.tip-text; color: Theme.bg; font-size: 13px; }
     }
 }
 
@@ -594,8 +683,8 @@ export component Tip inherits Window {
     callback open;
     callback pause;
     callback dismiss;
-    init => { Theme.dark = root.dark; }
-    changed dark => { Theme.dark = root.dark; }
+    init => { Theme.dark = root.dark; Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    changed dark => { Theme.dark = root.dark; Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
     no-frame: true;
     always-on-top: true;
     background: Theme.level(root.level);
@@ -603,15 +692,18 @@ export component Tip inherits Window {
     VerticalLayout {
         padding: 2px;
         Rectangle {
-            background: Theme.card;
+            background: Theme.bg;
             VerticalLayout {
                 padding: 18px; spacing: 10px;
                 HorizontalLayout {
                     spacing: 12px;
-                    Text { text: root.heading; color: Theme.level(root.level); font-size: 19px; font-weight: 700; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
-                    Text { text: round(root.percent) + "%"; color: Theme.text; font-size: 26px; font-weight: 700; vertical-alignment: center; }
+                    Text { text: root.heading; color: Theme.level(root.level); font-size: 16px; font-weight: 600; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+                    Text { text: round(root.percent) + "%"; color: Theme.text; font-size: 24px; font-weight: 600; vertical-alignment: center; }
                 }
-                Bar { value: root.percent; tint: Theme.level(root.level); }
+                Rectangle {
+                    height: 6px; background: Theme.trend-fill;
+                    Rectangle { x: 0; width: parent.width * clamp(root.percent, 0, 100) / 100; background: Theme.level(root.level); }
+                }
                 Body { text: root.detail; wrap: word-wrap; }
                 if root.apps != "": Hint { text: root.apps; }
                 HorizontalLayout {

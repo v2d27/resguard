@@ -37,6 +37,8 @@ pub struct General {
     pub top_apps: usize,
     pub window_width: f32,
     pub window_height: f32,
+    /// Show only the symbols of the pages.
+    pub sidebar_collapsed: bool,
     /// Text to look for in a systemd unit name -> name shown to the user.
     pub app_names: Vec<AppName>,
 }
@@ -291,6 +293,7 @@ impl Default for General {
             top_apps: 8,
             window_width: 1040.0,
             window_height: 740.0,
+            sidebar_collapsed: false,
             app_names: names
                 .iter()
                 .map(|(c, n)| AppName { contains: c.to_string(), name: n.to_string() })

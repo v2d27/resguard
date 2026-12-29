@@ -33,14 +33,8 @@ msgstr "Giới hạn"
 msgid "Warnings"
 msgstr "Cảnh báo"
 
-msgid "Ubuntu settings"
-msgstr "Cài đặt Ubuntu"
-
 msgid "Free disk space"
 msgstr "Dọn ổ đĩa"
-
-msgid "Options"
-msgstr "Tùy chọn"
 
 msgid "Percentage"
 msgstr "Phần trăm"
@@ -227,9 +221,6 @@ msgstr "Chắc chắn xóa?"
 
 msgid "Remove"
 msgstr "Xóa"
-
-msgid "Changes are saved right away."
-msgstr "Thay đổi được lưu ngay."
 
 msgid "Taskbar"
 msgstr "Thanh tác vụ"
@@ -656,3 +647,33 @@ msgstr "Lớp Docker không dùng"
 
 msgid "Removes image layers without a name that no container uses."
 msgstr "Xóa các lớp ảnh không tên mà không container nào dùng."
+
+msgid "Version {}"
+msgstr "Phiên bản {}"
+
+msgid "Settings"
+msgstr "Cài đặt"
+
+msgid "System"
+msgstr "Hệ thống"
+
+msgid "Window and language"
+msgstr "Cửa sổ và ngôn ngữ"
+
+msgid "Usage"
+msgstr "Mức sử dụng"
+
+msgid "App"
+msgstr "Ứng dụng"
+
+msgid "Process"
+msgstr "Tiến trình"
+
+msgid "Timing and position"
+msgstr "Thời gian và vị trí"
+
+msgid "Collapse sidebar"
+msgstr "Thu gọn thanh bên"
+
+msgid "Expand sidebar"
+msgstr "Mở rộng thanh bên"

@@ -652,6 +652,7 @@ impl App {
                 slint::CloseRequestResponse::HideWindow
             });
             connect(&w);
+            w.set_version(crate::VERSION.into());
             self.window = Some(w);
             i18n::select(&self.config.general.language);
             self.restart_tick();
@@ -659,7 +660,9 @@ impl App {
             self.show_all();
         }
         if let Some(w) = &self.window {
-            w.set_tab(tab);
+            // 3 was a page of its own before it became a part of the settings.
+            w.set_settings_tab((tab == 3) as i32);
+            w.set_tab(if tab == 3 { 5 } else { tab });
             if let Err(e) = w.show() {
                 eprintln!("resguard: window: {e}");
             }
@@ -881,6 +884,7 @@ impl App {
         let Some(w) = &self.window else { return };
         let (c, a) = (&self.config, &self.config.alerts);
         w.set_dark(c.general.theme != "light");
+        w.set_collapsed(c.general.sidebar_collapsed);
         w.set_presets(model(c.limits.presets.iter().map(|p| tr(&p.name).into()).collect()));
         w.set_refresh_secs(c.general.refresh_secs.round().max(1.0) as i32);
         w.set_window_refresh_secs(c.general.window_refresh_secs.round().max(1.0) as i32);
@@ -918,6 +922,7 @@ impl App {
             "corner" => c.alerts.corner = CORNERS[(v as usize).min(3)].into(),
             "click" => c.panel.click = if on { Gesture::Open } else { Gesture::Toggle },
             "labels" => c.panel.labels = if on { Labels::Text } else { Labels::Icons },
+            "sidebar" => c.general.sidebar_collapsed = on,
             "theme" => c.general.theme = if on { "light" } else { "dark" }.into(),
             "refresh" => c.general.refresh_secs = v as f64,
             "window-refresh" => c.general.window_refresh_secs = v as f64,
@@ -1418,13 +1423,173 @@ mod tests {
         press(&w, "Really remove?");
         assert_eq!(log.take(), ["clean 0"]);
 
-        press(&w, "Ubuntu settings");
+        let l = log.clone();
+        api.on_option(move |n, v| l.borrow_mut().push(format!("{n} {v}")));
+        press(&w, "Collapse sidebar");
+        assert_eq!(log.take(), ["sidebar 1"]);
+        w.set_collapsed(true);
+        press(&w, "Settings");
+        assert_eq!(w.get_tab(), 5, "pages keep their names without text");
+        press(&w, "Expand sidebar");
+        assert_eq!(log.take(), ["sidebar 0"]);
+        press(&w, "System");
         let apply = ElementHandle::find_by_accessible_label(&w, "Apply").next().unwrap();
         apply.invoke_accessible_default_action();
         assert!(log.borrow().is_empty(), "Apply does nothing without a change");
         w.set_system_preview("set -e".into());
         press(&w, "Apply");
         assert_eq!(log.take(), ["apply"]);
+    }
+
+    #[test]
+    fn keyboard_reaches_the_buttons() {
+        use slint::platform::{Key, WindowEvent};
+        i_slint_backend_testing::init_no_event_loop();
+        let w = Dashboard::new().unwrap();
+        let log = Rc::new(Cell_::new(Vec::<String>::new()));
+        let l = log.clone();
+        w.global::<Api>().on_option(move |n, v| l.borrow_mut().push(format!("{n} {v}")));
+        w.show().unwrap();
+        w.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+        let key = |k: Key| {
+            let text = SharedString::from(k);
+            w.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            w.window().dispatch_event(WindowEvent::KeyReleased { text });
+        };
+        key(Key::Tab);
+        key(Key::Space);
+        assert_eq!(log.take(), ["sidebar 1"], "the first button folds the sidebar");
+        key(Key::Tab);
+        key(Key::Tab);
+        key(Key::Return);
+        assert_eq!(w.get_tab(), 6, "the second page is Processes");
+    }
+
+    /// Pictures for the README, with made-up data so that nobody's processes are published.
+    /// Run by `tools/make-screenshots.sh`.
+    #[test]
+    #[ignore = "writes pictures"]
+    fn screenshots() {
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::{Platform, WindowAdapter};
+
+        struct Offscreen(Rc<MinimalSoftwareWindow>);
+        impl Platform for Offscreen {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+
+        const SIZE: (u32, u32) = (1040, 740);
+        let folder = PathBuf::from(std::env::var_os("SCREENSHOTS").expect("SCREENSHOTS names the folder"));
+        let screen = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Offscreen(screen.clone()))).unwrap();
+        MACHINE.set(Machine { cores: 8.0, memory: 16 << 30, swap: 4 << 30 });
+
+        let w = Dashboard::new().unwrap();
+        if let Ok(language) = std::env::var("SCREENSHOTS_LANGUAGE") {
+            i18n::select(&language);
+        }
+        connect(&w);
+        w.set_version("20261229-1100".into());
+        w.set_font("Ubuntu Sans".into());
+        w.set_dark(true);
+        w.set_summary("Memory is high: 12.5 of 15.6 GB.".into());
+        w.set_summary_level(1);
+        let metric = |name: &str, percent: f32, value: &str, warn: f32, critical: f32, wave: f32| {
+            let level = if percent >= critical { 2 } else { (percent >= warn) as i32 };
+            // Ends at the value that is shown.
+            let history = (0..60).map(|i| {
+                let back = (59 - i) as f32;
+                (percent - back * wave / 12.0 + (back * 0.7).sin() * wave).clamp(2.0, 100.0)
+            });
+            MetricView {
+                name: name.into(), label: name.into(), percent, percent_text: format!("{percent:.0}%").into(),
+                value_text: value.into(), level, level_text: ["OK", "High", "Critical"][level as usize].into(),
+                warn, critical, in_panel: true, alert: true, history: model(history.collect()),
+            }
+        };
+        w.set_metrics(model(vec![
+            metric("Processor", 34.0, "2.7 of 8 cores", 85.0, 95.0, 9.0),
+            metric("Memory", 80.0, "12.5 of 15.6 GB", 78.0, 90.0, 4.0),
+            metric("Disk", 47.0, "220 of 468 GB", 85.0, 95.0, 0.2),
+        ]));
+        let app = |name: &str, memory: &str, cpu: &str, share, closable| AppView {
+            name: name.into(), memory: memory.into(), cpu: cpu.into(), share, closable,
+        };
+        w.set_apps(model(vec![
+            app("Google Chrome", "4.2 GB", "12%", 100.0, true),
+            app("VS Code", "2.6 GB", "9%", 62.0, true),
+            app("GNOME desktop", "640 MB", "3%", 15.0, false),
+            app("Terminal windows", "410 MB", "6%", 10.0, true),
+            app("Files", "120 MB", "0%", 3.0, true),
+        ]));
+        let process = |pid, name: &str, detail: &str, memory: &str, cpu: &str, reason: &str| ProcessView {
+            pid, name: name.into(), detail: format!("{detail}, PID {pid}").into(), memory: memory.into(), cpu: cpu.into(),
+            reason: reason.into(), state: 0, protected: name == "gnome-shell",
+        };
+        let heavy = process(48213, "node server.js", "Terminal windows, running for 3 h", "2.1 GB", "4%", "Uses a lot of memory");
+        let old = process(39120, "python3 train.py", "Terminal windows, running for 6 h", "910 MB", "11%",
+            "Still running although its terminal command has ended");
+        let plain = |p: &ProcessView| ProcessView { reason: "".into(), ..p.clone() };
+        w.set_suggested(model(vec![heavy.clone(), old.clone()]));
+        w.set_processes(model(vec![
+            plain(&heavy),
+            process(5120, "chrome", "Google Chrome, running for 5 h", "1.3 GB", "5%", ""),
+            process(6044, "code", "VS Code, running for 5 h", "980 MB", "3%", ""),
+            plain(&old),
+            process(2310, "gnome-shell", "GNOME desktop, running for 9 h", "420 MB", "3%", ""),
+        ]));
+        let defaults = Config::default().limits;
+        w.set_presets(model(defaults.presets.iter().map(|p| p.name.as_str().into()).collect()));
+        w.set_rules(model(defaults.rules.iter().enumerate().map(|(i, r)| RuleView {
+            name: r.name.as_str().into(), help: r.help.as_str().into(), enabled: i == 0, cpu: r.cpu as f32,
+            soft: r.memory_soft as f32, hard: r.memory_hard as f32, swap: r.swap as f32, priority: r.priority as f32,
+        }).collect()));
+
+        w.window().set_size(slint::PhysicalSize::new(SIZE.0, SIZE.1));
+        w.show().unwrap();
+        w.set_refresh_secs(3);
+        w.set_window_refresh_secs(2);
+        w.set_autostart(true);
+        w.set_alerts_on(true);
+        w.set_notification_on(true);
+        w.set_hold(6);
+        w.set_repeat(10);
+        w.set_visible_secs(15);
+        w.set_snooze(30);
+        w.set_config_path("~/.config/resguard/config.toml".into());
+        w.set_settings(model(Config::default().system.settings.iter().map(|s| SettingView {
+            name: s.name.as_str().into(), help: s.help.as_str().into(), unit: s.unit.as_str().into(),
+            current: format!("{} {}", s.recommended * 2, s.unit).trim().into(), value: s.recommended as i32,
+            recommended: s.recommended as i32, minimum: s.min as i32, maximum: s.max as i32,
+        }).collect()));
+        w.set_cleanup(model(Config::default().cleanup.actions.iter().zip(["1.8 GB", "240 MB", "3.1 GB", "620 MB", ""]).map(|(a, size)| CleanView {
+            name: a.name.as_str().into(), help: a.help.as_str().into(), size: size.into(), state: "".into(), busy: false,
+        }).collect()));
+        // Page, part of the settings, only symbols in the sidebar.
+        let pages = [
+            ("overview", 0, 0, false), ("overview-collapsed", 0, 0, true), ("processes", 6, 0, false), ("limits", 1, 0, false),
+            ("warnings", 2, 0, false), ("disk-space", 4, 0, false), ("settings", 5, 0, false), ("settings-system", 5, 1, false),
+        ];
+        for (theme, (name, tab, part, collapsed)) in ["dark", "light"].into_iter().flat_map(|t| pages.map(|p| (t, p))) {
+            w.set_dark(theme == "dark");
+            w.set_tab(tab);
+            w.set_settings_tab(part);
+            w.set_collapsed(collapsed);
+            // The sidebar needs a moment to change its width.
+            slint::platform::update_timers_and_animations();
+            std::thread::sleep(Duration::from_millis(200));
+            slint::platform::update_timers_and_animations();
+            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(SIZE.0, SIZE.1);
+            screen.request_redraw();
+            assert!(screen.draw_if_needed(|r| {
+                r.render(pixels.make_mut_slice(), SIZE.0 as usize);
+            }));
+            let mut file = format!("P6 {} {} 255\n", SIZE.0, SIZE.1).into_bytes();
+            file.extend_from_slice(pixels.as_bytes());
+            std::fs::write(folder.join(format!("{name}-{theme}.ppm")), file).unwrap();
+        }
     }
 
     #[test]

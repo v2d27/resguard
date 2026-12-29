@@ -1,80 +1,42 @@
 # Resguard
 
-Shows processor, memory and disk use in the Ubuntu taskbar, warns before the computer gets stuck,
-limits how much apps may use, and ends processes that take too much. English and Vietnamese. Written in Rust with [Slint](https://slint.dev).
+See processor, memory and disk use in the Ubuntu taskbar, get a warning before the computer gets stuck,
+and limit or end the apps that take too much. In English and Vietnamese.
 
-    ./install.sh           # build, install for your user, start now and at login
-    ./install.sh remove    # stop and uninstall, keeps the settings
+![Resguard in the taskbar](docs/images/taskbar.png)
 
-Needs Ubuntu 24.04 (GNOME) with the standard "Ubuntu AppIndicators" extension, and Rust. No extra packages.
-
-## Taskbar
-
-| Action | Result |
+| Dark | Light |
 |---|---|
-| Left click | Switches between percent (`47%`) and used / maximum (`7.2/15.4G`) |
-| Right click | Opens the menu |
-| Middle click | Switches the format |
+| ![Overview, dark](docs/images/overview-dark.png) | ![Overview, light](docs/images/overview-light.png) |
+| ![Processes, dark](docs/images/processes-dark.png) | ![Processes, light](docs/images/processes-light.png) |
+| ![Limits, dark](docs/images/limits-dark.png) | ![Limits, light](docs/images/limits-light.png) |
+| ![Settings, dark](docs/images/settings-dark.png) | ![Settings, light](docs/images/settings-light.png) |
 
-Symbols for processor, memory and disk stand in front of the numbers; Options can change them to names. In the
-settings file, `icon` of a metric takes any other text or emoji. The symbols are a small font
-(`tools/make-icons.py`), which GNOME loads at the next login.
+The pictures of the window show made-up data.
 
-🟠 marks a value over the warning level, 🔴 over the critical level.
+## Install
 
-Ubuntu opens the menu of a taskbar item on a left click and does not let the app change that. `install.sh`
-therefore adds a small GNOME extension (`packaging/gnome-extension`) that sends the left click to Resguard.
-GNOME loads it at the next login; without it both buttons open the menu. The usage text is drawn by GNOME,
-the window and the warning tooltip by Slint.
+For Ubuntu 24.04 or newer (GNOME, 64-bit Intel/AMD). Paste this into a terminal, no password needed:
 
-The menu also sets how often usage is measured (1 to 60 seconds) and pauses the warnings.
+```bash
+curl -fsSL https://github.com/v2d27/resguard/releases/latest/download/install.sh | bash
+```
 
-## Processes
+Then **log out and in once**. Resguard starts by itself from now on.
 
-"Suggested to end" lists processes with a reason: much memory, busy for a long time, or left behind by a
-terminal command. While memory or the processor is over its warning level, the biggest ones are always listed.
-"End" asks the process to stop; when it does not react within 5 seconds the button changes to "Force to end".
-Processes that the desktop needs are protected. Only your own processes are shown.
+Run the same command again to update. To uninstall, put `-s remove` at the end:
 
-## Limits
+```bash
+curl -fsSL https://github.com/v2d27/resguard/releases/latest/download/install.sh | bash -s remove
+```
 
-Limits use systemd (cgroups) and need no password. They are off until you switch them on.
+## Use
 
-- **Memory: slow down at** makes the app slower and moves memory to swap. Nothing is closed.
-- **Memory: never above** closes the app when it needs more. It is not applied while the app already uses more.
-- When several groups match an app, the first one in the list counts.
-- Containers of Docker and system services are not covered: they do not belong to your user.
-- Limits on disk speed are not included, because Ubuntu does not allow them without an administrator.
+- **Left click** on the numbers switches between percent and used / maximum.
+- **Right click** opens the menu, and from there the window.
+- 🟠 means high, 🔴 means critical.
 
-**Ubuntu settings** changes system files (`/etc/.../90-resguard.conf`). The commands are shown first,
-an administrator password is needed, and "Undo all" restores the old values.
+- **Processes** ends what takes too much. **Limits** keeps apps within bounds; they are off until you switch them on.
+- **Settings**, at the bottom of the sidebar, has the theme, the language and the settings of Ubuntu itself.
 
-## Settings file
-
-`~/.config/resguard/config.toml` holds everything, also what the window does not show. Changes are used
-immediately. A file with a mistake is reported and not overwritten.
-
-| Section | Content |
-|---|---|
-| `general` | language (`auto`, `en`, `vi`), intervals and their choices in the menu, theme, font, window size, history length, names for apps |
-| `panel` | format, `labels` (`icons`, `text`), separator, markers, what left click / middle click / scroll do (`toggle`, `open`, `none`) |
-| `alerts` | tooltip, notification, waiting and repeat times, position |
-| `metrics` | one block per value: `cpu`, `memory`, `swap`, `disk` (with `path`), `io`; add more disks here |
-| `limits` | groups (`units`: systemd unit names, `*` allowed), values in percent, presets |
-| `system` | offered Ubuntu settings, only `vm.*`, log size and memory pressure |
-| `processes` | when a process is suggested, protected names, time until "Force to end" |
-| `cleanup` | clean-up commands, they run as your user |
-
-Unit names of running apps: `systemctl --user list-units --type=scope,slice`
-
-## Own use of resources
-
-Without the window: well under 1% of one processor core and about 25 MB of memory. Apps and processes are
-only examined while their page is open or a warning is due, and the menu is only filled when it opens.
-
-Texts are in `translations/vi/LC_MESSAGES/resguard.po`; a test checks that none is missing.
-
-## Command line
-
-`resguard open|toggle|status|test-warning|clear-limits|quit`, see `resguard --help`.
-Log: `journalctl --user -u resguard`. Tests: `cargo test`.
+More: [all settings, commands and building from source](docs/reference.md) · License: [GPL-3.0](LICENSE)

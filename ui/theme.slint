@@ -1,134 +1,185 @@
 import { Palette } from "std-widgets.slint";
 
+// Colours follow one rule: grey is normal, colour asks for attention.
+//   warn / critical   a value is over its level
+//   accent            something that can be operated, the same colour as the standard controls
+// The greys are neutral, like the ones of the Ubuntu desktop around the window.
 export global Theme {
     in property <bool> dark: true;
-    out property <color> bg: dark ? #14161b : #f3f5f9;
-    out property <color> side: dark ? #1b1e25 : #ffffff;
-    out property <color> card: dark ? #20242d : #ffffff;
-    out property <color> line: dark ? #343a47 : #d5dae3;
-    out property <color> track: dark ? #353b48 : #e0e4ec;
-    out property <color> text: dark ? #f4f6fa : #171a21;
-    out property <color> soft: dark ? #b9c0ce : #4c5566;
-    out property <color> accent: dark ? #6aa5ff : #1f5fd0;
-    out property <color> accent-bg: dark ? #28395a : #dfe9fc;
-    out property <color> ok: dark ? #3ecf8e : #14804f;
-    out property <color> warn: dark ? #ffb43d : #a85b00;
-    out property <color> critical: dark ? #ff6b6b : #c42b2b;
+    out property <color> bg: dark ? #242424 : #ffffff;
+    out property <color> inset: dark ? #1d1d1d : #f6f6f6;
+    out property <color> hover: dark ? #323232 : #eeeeee;
+    out property <color> selected: dark ? #3a3a3a : #e6e6e6;
+    out property <color> line: dark ? #383838 : #e2e2e2;
+    out property <color> edge: dark ? #5a5a5a : #b8b8b8;
+    out property <color> text: dark ? #f2f2f2 : #1f1f1f;
+    out property <color> soft: dark ? #b4b4b4 : #5c5c5c;
+    out property <color> trend: dark ? #8c8c8c : #8a8a8a;
+    out property <color> trend-fill: dark ? #3c3c3c : #e4e4e4;
+    out property <color> accent: Palette.accent-background;
+    out property <color> on-accent: Palette.accent-foreground;
+    out property <color> ok: dark ? #57c38a : #1a7a4a;
+    out property <color> warn: dark ? #f0a83a : #9a5200;
+    out property <color> critical: dark ? #ff7b72 : #b3261e;
 
     public pure function level(l: int) -> color {
-        l == 2 ? critical : l == 1 ? warn : ok
+        l == 2 ? critical : l == 1 ? warn : trend
+    }
+    public pure function level-fill(l: int) -> color {
+        l == 2 ? critical.mix(bg, 35%) : l == 1 ? warn.mix(bg, 35%) : trend-fill
     }
 }
 
 // Text sizes used everywhere, so nothing gets too small to read.
-export component Body inherits Text { color: Theme.text; font-size: 15px; vertical-alignment: center; }
-export component Hint inherits Text { color: Theme.soft; font-size: 14px; wrap: word-wrap; }
-export component Strong inherits Text { color: Theme.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
-export component Title inherits Text { color: Theme.text; font-size: 26px; font-weight: 700; }
+export component Body inherits Text { color: Theme.text; font-size: 14px; vertical-alignment: center; }
+export component Hint inherits Text { color: Theme.soft; font-size: 13px; wrap: word-wrap; }
+export component Strong inherits Text { color: Theme.text; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+export component Title inherits Text { color: Theme.text; font-size: 22px; font-weight: 600; }
+export component Line inherits Rectangle { height: 1px; background: Theme.line; }
 
-export component Card inherits Rectangle {
-    in property <length> pad: 18px;
-    in property <length> gap: 10px;
-    background: Theme.card;
-    border-radius: 12px;
-    border-width: 1px;
-    border-color: Theme.line;
-    VerticalLayout { padding: root.pad; spacing: root.gap; @children }
+// Mouse and keyboard for everything that can be pressed. The ring is only shown for the keyboard.
+export component Press inherits FocusScope {
+    out property <bool> has-hover: touch.has-hover;
+    out property <bool> pressed: touch.pressed;
+    in property <length> radius: 4px;
+    callback clicked;
+    focus-on-click: false;
+    key-pressed(e) => {
+        if (e.text == Key.Return || e.text == Key.Space) {
+            root.clicked();
+            return accept;
+        }
+        reject
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    if root.has-focus: Rectangle {
+        x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px;
+        border-radius: root.radius + 3px; border-width: 2px; border-color: Theme.accent;
+    }
 }
 
-export component Pill inherits Rectangle {
-    in property <string> text;
-    in property <color> tint: Theme.ok;
-    height: 26px;
-    border-radius: 13px;
-    background: root.tint.with-alpha(18%);
-    HorizontalLayout {
-        padding-left: 12px; padding-right: 12px;
-        Text { text: root.text; color: root.tint; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+// A part of a page: a heading and rows, without a box around it.
+export component Section inherits VerticalLayout {
+    in property <string> heading;
+    in property <length> gap: 14px;
+    spacing: 12px;
+    if root.heading != "": VerticalLayout {
+        spacing: 8px;
+        Strong { text: root.heading; }
+        Line { }
     }
+    VerticalLayout { spacing: root.gap; @children }
 }
 
 export component Action inherits Rectangle {
     in property <string> text;
     in property <bool> primary;
     in property <bool> danger;
+    // For buttons that repeat in every row of a table: smaller, with a faint edge.
+    in property <bool> quiet;
     in property <bool> enabled: true;
     callback clicked;
-    property <color> tint: danger ? Theme.critical : Theme.accent;
-    height: 36px;
+    height: quiet ? 28px : 32px;
+    min-width: 64px;
     horizontal-stretch: 0;
-    border-radius: 8px;
+    border-radius: 4px;
     border-width: primary ? 0px : 1px;
-    border-color: danger ? Theme.critical : Theme.line;
+    border-color: danger ? Theme.critical : quiet && !press.has-hover ? Theme.line : Theme.edge;
     opacity: enabled ? 1 : 0.45;
-    background: primary ? (touch.has-hover ? tint.darker(10%) : tint)
-        : touch.has-hover ? tint.with-alpha(18%) : transparent;
+    background: primary ? (press.pressed ? Theme.accent.darker(20%) : press.has-hover ? Theme.accent.darker(10%) : Theme.accent)
+        : press.pressed ? Theme.selected : press.has-hover ? Theme.hover : transparent;
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     HorizontalLayout {
-        padding-left: 16px; padding-right: 16px;
+        padding-left: 12px; padding-right: 12px;
         Text {
-            text: root.text; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-alignment: center;
-            color: root.primary ? (Theme.dark ? #0d1420 : #ffffff) : root.danger ? Theme.critical : Theme.text;
+            text: root.text; font-size: 14px; font-weight: 500; vertical-alignment: center; horizontal-alignment: center;
+            color: root.primary ? Theme.on-accent : root.danger ? Theme.critical : Theme.text;
         }
     }
-    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    press := Press { enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
 export component Toggle inherits Rectangle {
     in property <bool> checked;
     in property <string> label;
     callback toggled(bool);
-    width: 48px; height: 28px;
+    width: 40px; height: 22px;
     accessible-role: switch;
     accessible-label: root.label;
     accessible-checkable: true;
     accessible-checked: root.checked;
     accessible-action-default => { root.toggled(!root.checked); }
     Rectangle {
-        border-radius: 14px;
-        background: root.checked ? Theme.accent : Theme.track;
+        border-radius: 11px;
+        background: root.checked ? Theme.accent : press.has-hover ? Theme.hover : transparent;
         border-width: root.checked ? 0px : 1px;
         border-color: Theme.soft;
         Rectangle {
-            width: 20px; height: 20px; border-radius: 10px; y: 4px;
-            x: root.checked ? parent.width - 24px : 4px;
-            background: root.checked && Theme.dark ? #0d1420 : root.checked ? #ffffff : Theme.soft;
-            animate x { duration: 120ms; }
+            width: 14px; height: 14px; border-radius: 7px; y: 4px;
+            x: root.checked ? parent.width - 18px : 4px;
+            background: root.checked ? Theme.on-accent : Theme.soft;
+            animate x { duration: 120ms; easing: ease-out; }
         }
     }
-    TouchArea { mouse-cursor: pointer; clicked => { root.toggled(!root.checked); } }
+    press := Press { radius: 11px; clicked => { root.toggled(!root.checked); } }
 }
 
-// Two or more choices side by side; the active one is filled.
+// Two or more choices side by side.
 export component Choice inherits Rectangle {
     in property <[string]> options;
     in property <int> current;
     callback chosen(int);
-    height: 38px;
-    border-radius: 9px;
+    height: 32px;
+    border-radius: 4px;
     horizontal-stretch: 0;
-    background: Theme.bg;
     border-width: 1px;
-    border-color: Theme.line;
+    border-color: Theme.edge;
     HorizontalLayout {
-        padding: 4px; spacing: 4px;
+        padding: 1px;
         for o[i] in root.options: Rectangle {
-            border-radius: 6px;
-            background: i == root.current ? Theme.accent : t.has-hover ? Theme.track : transparent;
+            border-radius: 3px;
+            background: i == root.current ? Theme.selected : press.has-hover ? Theme.hover : transparent;
             HorizontalLayout {
-                padding-left: 14px; padding-right: 14px;
+                padding-left: 12px; padding-right: 12px;
                 Text {
-                    text: o; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-alignment: center;
-                    color: i == root.current ? (Theme.dark ? #0d1420 : #ffffff) : Theme.text;
+                    text: o; font-size: 14px; font-weight: i == root.current ? 600 : 400;
+                    vertical-alignment: center; horizontal-alignment: center;
+                    color: i == root.current ? Theme.text : Theme.soft;
                 }
             }
-            t := TouchArea { mouse-cursor: pointer; clicked => { root.chosen(i); } }
+            press := Press { clicked => { root.chosen(i); } }
             accessible-role: button;
             accessible-label: o;
             accessible-checkable: true;
+            accessible-checked: i == root.current;
+            accessible-action-default => { root.chosen(i); }
+        }
+    }
+}
+
+// Parts of one page.
+export component Tabs inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback chosen(int);
+    height: 36px;
+    Line { y: parent.height - 1px; }
+    HorizontalLayout {
+        alignment: start; spacing: 24px;
+        for o[i] in root.options: Rectangle {
+            HorizontalLayout {
+                Text {
+                    text: o; font-size: 14px; font-weight: i == root.current ? 600 : 400; vertical-alignment: center;
+                    color: i == root.current || press.has-hover ? Theme.text : Theme.soft;
+                }
+            }
+            if i == root.current: Rectangle { y: parent.height - 2px; height: 2px; background: Theme.accent; }
+            press := Press { clicked => { root.chosen(i); } }
+            accessible-role: tab;
+            accessible-label: o;
             accessible-checked: i == root.current;
             accessible-action-default => { root.chosen(i); }
         }
