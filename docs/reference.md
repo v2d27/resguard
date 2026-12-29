@@ -138,6 +138,10 @@ Without the window: well under 1% of one processor core and about 25 MB of memor
 1% of one core. Apps, processes, services and logs are only examined while their page is open, a warning is due or an
 automatic action is on. Searching for folders runs with the lowest priority.
 
+Linux counts every file a service has looked at as memory of that service, until somebody else needs it. Resguard gives
+these caches back during and after a search and once a minute. The memory shown for apps and services leaves such caches
+out, so `systemctl status` can show more for other services.
+
 Texts are in `translations/vi/LC_MESSAGES/resguard.po`; a test checks that none is missing.
 
 ## Command line

@@ -5,6 +5,7 @@ use crate::events::What;
 use crate::finder::{self, Found, Keep, Usage};
 use crate::history::now;
 use crate::i18n::{tr, trf};
+use crate::memory::Watch;
 use crate::sample::size;
 use crate::{Api, Dashboard, FolderRow, Live, UsageRow, units};
 use slint::ComponentHandle;
@@ -145,6 +146,7 @@ impl App {
         let c = self.config.developer.clone();
         std::thread::spawn(move || {
             finder::work_in_background();
+            let _small = Watch::start();
             let now = reporter(|l, t| l.set_folders_now(t.into()));
             finder::find(&c, &finder::disks(), &crate::config::home(), &stop, now, |f| {
                 post(move |a| {
@@ -188,6 +190,7 @@ impl App {
         let c = self.config.developer.clone();
         std::thread::spawn(move || {
             finder::work_in_background();
+            let _small = Watch::start();
             let (mut n, mut freed, mut problem) = (0, 0, None);
             for f in list {
                 match finder::remove(&f, &c) {
@@ -228,6 +231,7 @@ impl App {
         let root = if whole_disk { "/".into() } else { crate::config::home() };
         std::thread::spawn(move || {
             finder::work_in_background();
+            let _small = Watch::start();
             let mut now = reporter(|l, t| l.set_usage_now(t.into()));
             let u = Usage::measure(&root, &stop, &mut now);
             post(move |a| {

@@ -18,6 +18,7 @@ use crate::events::Events;
 use crate::i18n::{self, tr, trf};
 use crate::icons::{self, Glyph};
 use crate::limits::{self, Applied, Machine};
+use crate::memory::Watch;
 use crate::processes::{self, Id, Process, ProcessSampler, Reason};
 use crate::sample::{self, Level, Reading, Sampler, level};
 use crate::tray::{self, Event, Tray};
@@ -76,6 +77,8 @@ pub struct App {
     worker: Sender<Job>,
     applied: Arc<Mutex<Applied>>,
     limits_at: Option<Instant>,
+    /// Last look for caches to give back.
+    tidied: Instant,
     system_now: Vec<Option<i64>>,
     system_new: BTreeMap<String, i64>,
     clean: Vec<(String, String, bool)>, // size, state, busy
@@ -199,6 +202,7 @@ pub fn start(open: Option<i32>) -> Result<(), String> {
         worker,
         applied: Arc::new(Mutex::new(Applied::load())),
         limits_at: None,
+        tidied: Instant::now(),
         system_now: vec![],
         system_new: BTreeMap::new(),
         clean: vec![],
@@ -320,6 +324,10 @@ impl App {
             self.read_processes();
         }
         self.measure_vitals();
+        if self.tidied.elapsed() > Duration::from_secs(60) {
+            self.tidied = Instant::now();
+            self.job(crate::memory::give_back_caches);
+        }
     }
 
     /// Page that is open now.
@@ -731,6 +739,8 @@ impl App {
 
     fn window_closed(&mut self) {
         self.window = None;
+        // The parts of the window are freed a moment later.
+        Timer::single_shot(Duration::from_secs(1), crate::memory::trim);
         self.apps = vec![];
         self.processes = vec![];
         self.process_sampler = ProcessSampler::default();
@@ -738,8 +748,6 @@ impl App {
         self.opened = process_page::Opened::default();
         self.logs = logs_page::Logs::default();
         self.restart_tick();
-        // SAFETY: only returns unused heap memory to the system.
-        unsafe { libc::malloc_trim(0) };
     }
 
     /// The Ubuntu font has no complete set of Vietnamese letters.
@@ -1211,6 +1219,7 @@ impl App {
         }
         self.show_cleanup();
         std::thread::spawn(move || {
+            let _small = Watch::start();
             for (i, a) in actions.iter().enumerate() {
                 let size = folder_size(&a.paths);
                 post(move |app| {
@@ -1249,6 +1258,7 @@ impl App {
         self.clean[i].2 = true;
         self.show_cleanup();
         std::thread::spawn(move || {
+            let _small = Watch::start();
             let result = units::run("sh", &["-c", &a.command]);
             let size = folder_size(&a.paths);
             post(move |app| {

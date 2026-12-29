@@ -12,6 +12,7 @@ pub struct Service {
     pub detail: String,
     /// `enabled`, `disabled`, `static` …
     pub at_start: String,
+    /// Without caches, like on the Overview page.
     pub memory: Option<u64>,
     pub cpu_secs: Option<f64>,
     pub restarts: u32,
@@ -24,7 +25,7 @@ pub struct Service {
 }
 
 const FIELDS: &str = "Id,Description,LoadState,ActiveState,SubState,UnitFileState,MemoryCurrent,CPUUsageNSec,NRestarts,\
-ActiveEnterTimestampMonotonic,InactiveExitTimestampMonotonic,Result,MainPID,CanReload";
+ActiveEnterTimestampMonotonic,InactiveExitTimestampMonotonic,Result,MainPID,CanReload,ControlGroup";
 
 fn parse(text: &str, user: bool) -> Vec<Service> {
     let block = |b: &str| {
@@ -42,7 +43,10 @@ fn parse(text: &str, user: bool) -> Vec<Service> {
             state: get("ActiveState").into(),
             detail: get("SubState").into(),
             at_start: get("UnitFileState").into(),
-            memory: number("MemoryCurrent"),
+            memory: number("MemoryCurrent").map(|all| match get("ControlGroup").strip_prefix('/') {
+                Some(g) if !g.is_empty() => Some(crate::units::memory(&std::path::Path::new("/sys/fs/cgroup").join(g))).filter(|m| *m > 0).unwrap_or(all),
+                _ => all,
+            }),
             cpu_secs: number("CPUUsageNSec").map(|n| n as f64 / 1e9),
             restarts: number("NRestarts").unwrap_or(0) as u32,
             since: entered as f64 / 1e6,

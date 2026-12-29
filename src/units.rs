@@ -87,17 +87,22 @@ pub fn user_units() -> Vec<Unit> {
     v
 }
 
-/// Memory that is really in use: the file cache that can be dropped does not count.
+/// Cached files and folders that Linux drops as soon as somebody needs the memory.
+pub fn reclaimable(stat: &str) -> u64 {
+    field(stat, "inactive_file") + field(stat, "slab_reclaimable")
+}
+
+/// Memory that is really in use, without caches that can be dropped.
 pub fn memory(dir: &Path) -> u64 {
     let current: u64 = read_to_string(dir.join("memory.current"))
         .ok()
         .and_then(|t| t.trim().parse().ok())
         .unwrap_or(0);
     let stat = read_to_string(dir.join("memory.stat")).unwrap_or_default();
-    current.saturating_sub(field(&stat, "inactive_file"))
+    current.saturating_sub(reclaimable(&stat))
 }
 
-fn field(text: &str, key: &str) -> u64 {
+pub fn field(text: &str, key: &str) -> u64 {
     text.lines()
         .find_map(|l| l.strip_prefix(key)?.strip_prefix(' '))
         .and_then(|v| v.trim().parse().ok())

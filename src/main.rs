@@ -12,6 +12,7 @@ mod i18n;
 mod icons;
 mod limits;
 mod logs;
+mod memory;
 mod processes;
 mod sample;
 mod services;
