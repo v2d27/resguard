@@ -13,6 +13,7 @@ mod icons;
 mod limits;
 mod logs;
 mod memory;
+mod network;
 mod processes;
 mod sample;
 mod services;

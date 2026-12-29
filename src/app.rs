@@ -1,5 +1,6 @@
 //! Connects measurements, taskbar item, windows and limits. Runs on the UI thread.
 
+mod about;
 mod actions;
 mod charts;
 #[path = "app/disk.rs"]
@@ -21,10 +22,10 @@ use crate::icons::{self, Glyph};
 use crate::limits::{self, Applied, Machine};
 use crate::memory::Watch;
 use crate::processes::{self, Id, Process, ProcessSampler, Reason};
-use crate::sample::{self, Level, Reading, Sampler, level};
+use crate::sample::{self, Level, Reading, Sampler, level_of};
 use crate::tray::{self, Event, Tray};
 use crate::units::{self, App as RunningApp, AppSampler};
-use crate::update::{self, Updates};
+use crate::update::Updates;
 use crate::{Api, AppView, CleanView, Dashboard, Live, MetricView, ProcessView, RuleView, SettingView, system};
 use ksni::blocking::Handle;
 use slint::winit_030::WinitWindowAccessor;
@@ -86,7 +87,7 @@ pub struct App {
     system_new: BTreeMap<String, i64>,
     clean: Vec<(String, String, bool)>, // size, state, busy
     updates: Updates,
-    upgrading: bool,
+    about: about::About,
     performance: performance::Performance,
     opened: process_page::Opened,
     services: services_page::Services,
@@ -130,6 +131,9 @@ pub fn handle(e: Event) {
         }
         Event::Interval(secs) => {
             with(|a| a.option("refresh", secs as i32));
+        }
+        Event::Panel(i, on) => {
+            with(|a| a.metric_panel(i, on));
         }
         Event::Quit => {
             with(|a| {
@@ -213,7 +217,7 @@ pub fn start(open: Option<i32>) -> Result<(), String> {
         system_new: BTreeMap::new(),
         clean: vec![],
         updates: Updates::load(),
-        upgrading: false,
+        about: about::About::default(),
         performance: performance::Performance::default(),
         opened: process_page::Opened::default(),
         services: services_page::Services::default(),
@@ -353,7 +357,9 @@ impl App {
         let c = &self.config;
         let pairs = || c.metrics.0.iter().zip(&self.readings);
         let first = c.metrics.0.iter().find(|m| m.in_panel).filter(|_| icons::in_use(&c.panel));
-        let picture = first.and_then(Glyph::of);
+        let nothing = c.metrics.0.iter().all(|m| !m.in_panel);
+        // Without any value the item must still be there to be clicked.
+        let picture = if nothing { Some(Glyph::Cpu) } else { first.and_then(Glyph::of) };
         Tray {
             label: self.label(),
             // Steps of 5: a new picture for every percent is work for GNOME that nobody can see.
@@ -362,7 +368,7 @@ impl App {
             } else {
                 pairs()
                     .filter(|(m, _)| m.in_panel)
-                    .map(|(m, r)| ((r.percent / 5.0).round() * 5.0, level(r.percent, m)))
+                    .map(|(m, r)| ((r.percent / 5.0).round() * 5.0, level_of(r, m)))
                     .collect()
             },
             picture,
@@ -372,6 +378,7 @@ impl App {
             },
             silent: self.silent_text(),
             silences: self.silences(),
+            values: c.metrics.0.iter().map(|m| (tr(&m.name), m.in_panel)).collect(),
             interval: c.general.refresh_secs,
             intervals: c.general.interval_choices.clone(),
             vietnamese: i18n::active(),
@@ -385,8 +392,10 @@ impl App {
     /// the measurement itself, so tiny changes wait a little.
     fn is_small_change(&self) -> bool {
         let (at, old) = &self.tray_values;
-        let near = |(a, b): (&Reading, &Reading)| (a.percent - b.percent).abs() < 2.0;
-        at.elapsed() < Duration::from_secs(15) && old.len() == self.readings.len() && old.iter().zip(&self.readings).all(near)
+        at.elapsed() < Duration::from_secs(15) && old.len() == self.readings.len() && {
+            let mut all = self.config.metrics.0.iter().zip(old.iter().zip(&self.readings));
+            all.all(|(m, (a, b))| !m.in_panel || is_near(m, a, b))
+        }
     }
 
     fn update_tray(&mut self) {
@@ -409,6 +418,32 @@ impl App {
         });
         self.save();
         self.tray_values.1.clear();
+        self.update_tray();
+        self.show_live();
+    }
+
+    fn metric_panel(&mut self, i: usize, on: bool) {
+        let Some(m) = self.config.metrics.0.get_mut(i) else { return };
+        m.in_panel = on;
+        self.save();
+        self.update_tray();
+        self.show_live();
+    }
+
+    /// Changes places with the neighbour, in the taskbar and everywhere else.
+    fn metric_move(&mut self, i: usize, up: bool) {
+        let n = self.config.metrics.0.len();
+        let Some(j) = (if up { i.checked_sub(1) } else { Some(i + 1) }).filter(|j| i < n && *j < n) else { return };
+        self.config.metrics.0.swap(i, j);
+        // What was measured moves along.
+        if [self.readings.len(), self.history.len()] == [n, n] {
+            self.readings.swap(i, j);
+            self.history.swap(i, j);
+        }
+        self.alerts.resize_with(n, Default::default);
+        self.alerts.swap(i, j);
+        self.swap_warnings(i, j);
+        self.save();
         self.update_tray();
         self.show_live();
     }
@@ -556,8 +591,8 @@ impl App {
         }
         if let Some(w) = &self.window {
             // 3 was a page of its own before it became a part of the settings.
-            w.set_settings_tab((tab == 3) as i32);
-            w.set_tab(if tab == 3 { 5 } else { tab });
+            w.set_settings_tab(match tab { 3 => 1, 11 => 2, _ => 0 });
+            w.set_tab(if matches!(tab, 3 | 11) { 5 } else { tab });
             if let Err(e) = w.show() {
                 eprintln!("resguard: window: {e}");
             }
@@ -643,7 +678,7 @@ impl App {
         let mut worst = (Level::Ok, tr("Everything is fine. There is enough room for more apps."));
         let mut views = vec![];
         for (i, ((m, r), h)) in c.metrics.0.iter().zip(&self.readings).zip(&self.history).enumerate() {
-            let l = level(r.percent, m);
+            let l = level_of(r, m);
             if l > worst.0 {
                 worst = (l, format!("{}: {}.", heading(m, l), sample::value_text(m.kind, r)));
             }
@@ -655,7 +690,7 @@ impl App {
                 name: tr(&m.name).into(),
                 label: tr(&m.label).into(),
                 percent: r.percent as f32,
-                percent_text: sample::percent_text(r).into(),
+                percent_text: sample::main_text(m.kind, r).into(),
                 value_text: sample::value_text(m.kind, r).into(),
                 level: l as i32,
                 level_text: match l { Level::Ok => tr("OK"), Level::Warn => tr("High"), Level::Critical => tr("Critical") }.into(),
@@ -664,6 +699,10 @@ impl App {
                 in_panel: m.in_panel,
                 in_overview: m.in_overview,
                 alert: m.alert,
+                network: m.kind.is_network(),
+                speed: m.speed as i32,
+                line: (r.max / crate::network::MBIT) as f32,
+                line_known: !r.guess,
                 history: model(values),
             });
         }
@@ -704,7 +743,7 @@ impl App {
         // When something runs out, always name the ones that would help the most.
         let high = |kinds: &[Kind]| {
             let mut all = self.config.metrics.0.iter().zip(&self.readings);
-            all.any(|(m, r)| kinds.contains(&m.kind) && level(r.percent, m) > Level::Ok)
+            all.any(|(m, r)| kinds.contains(&m.kind) && level_of(r, m) > Level::Ok)
         };
         let (memory, cpu) = (high(&[Kind::Memory, Kind::Swap]), high(&[Kind::Cpu]));
         let top = self.config.processes.suggest_top;
@@ -915,51 +954,6 @@ impl App {
         }
     }
 
-    // ---- new versions ----
-
-    fn look_for_update(&mut self) {
-        if !self.config.general.check_updates || !self.updates.start() {
-            return;
-        }
-        self.job(|| match update::latest() {
-            Ok(latest) => post(|a| {
-                a.updates.found(latest);
-                a.show_update();
-            }),
-            // Often there is just no connection; it is tried again later.
-            Err(e) => eprintln!("resguard: no answer about new versions: {e}"),
-        });
-    }
-
-    fn show_update(&self) {
-        let Some(w) = &self.window else { return };
-        let on = self.config.general.check_updates;
-        w.set_check_updates(on);
-        w.set_upgrade(on && self.updates.newer_than(crate::VERSION).is_some());
-        w.set_upgrading(self.upgrading);
-    }
-
-    fn upgrade(&mut self) {
-        let Some(release) = self.updates.newer_than(crate::VERSION).map(String::from) else { return };
-        if self.upgrading {
-            return;
-        }
-        self.upgrading = true;
-        self.show_update();
-        // Not in the queue of the other jobs: limits must still work during the download.
-        std::thread::spawn(move || {
-            let result = update::install(&release);
-            post(move |a| {
-                a.upgrading = false;
-                a.show_update();
-                if let Err(e) = result {
-                    eprintln!("resguard: upgrade: {e}");
-                    a.say(&tr("The upgrade did not work. Details: journalctl --user -u resguard-upgrade"), true);
-                }
-            });
-        });
-    }
-
     // ---- Ubuntu settings ----
 
     fn load_system(&mut self) {
@@ -1167,11 +1161,24 @@ fn closable(a: &RunningApp) -> bool {
     a.user && a.units.iter().all(|u| u.ends_with(".scope") && u != "init.scope")
 }
 
+/// No difference that is worth drawing the taskbar again right away.
+fn is_near(m: &Metric, a: &Reading, b: &Reading) -> bool {
+    let same = if m.kind.is_network() {
+        // Some background traffic is always there, and a download is never perfectly steady.
+        a.used.max(b.used) < 100.0 * 1024.0 || (a.used - b.used).abs() < 0.2 * a.used.max(b.used)
+    } else {
+        (a.percent - b.percent).abs() < 2.0
+    };
+    same && level_of(a, m) == level_of(b, m)
+}
+
 fn heading(m: &Metric, l: Level) -> String {
     let critical = l == Level::Critical;
     match m.kind {
         Kind::Cpu if critical => trf("{} is at its limit", &[&tr(&m.name)]),
         Kind::Cpu => trf("{} is very busy", &[&tr(&m.name)]),
+        Kind::Download | Kind::Upload if critical => trf("{} uses the whole connection", &[&tr(&m.name)]),
+        Kind::Download | Kind::Upload => trf("{} uses most of the connection", &[&tr(&m.name)]),
         Kind::Io if critical => tr("The disk is too slow for the current work"),
         Kind::Io => tr("Programs are waiting for the disk"),
         _ if critical => trf("{} is almost full", &[&tr(&m.name)]),
@@ -1214,6 +1221,7 @@ fn folder_size(paths: &[String]) -> String {
 
 /// Connects the buttons of the window.
 fn connect(w: &Dashboard) {
+    about::connect(w);
     performance::connect(w);
     process_page::connect(w);
     services_page::connect(w);
@@ -1221,9 +1229,6 @@ fn connect(w: &Dashboard) {
     disk_page::connect(w);
     actions::connect(w);
     let api = w.global::<Api>();
-    api.on_upgrade(|| {
-        with(App::upgrade);
-    });
     api.on_choose_format(|i| {
         with(|a| a.choose_format(Some(if i == 0 { Format::Percent } else { Format::Value })));
     });
@@ -1271,11 +1276,18 @@ fn connect(w: &Dashboard) {
     });
     api.on_metric_panel(|i, on| {
         with(|a| {
+            a.metric_panel(i as usize, on);
+        });
+    });
+    api.on_metric_move(|i, up| {
+        // Later: the row with the pressed button changes.
+        post(move |a| a.metric_move(i as usize, up));
+    });
+    api.on_metric_speed(|i, mbit| {
+        with(|a| {
             if let Some(m) = a.config.metrics.0.get_mut(i as usize) {
-                m.in_panel = on;
+                m.speed = mbit.max(0) as u32;
                 a.save();
-                a.update_tray();
-                a.show_live();
             }
         });
     });
@@ -1332,14 +1344,7 @@ fn connect(w: &Dashboard) {
     });
     api.on_open_config(|| {
         with(|a| {
-            let p = a.path.display().to_string();
-            // Own scope and thread: the editor may stay open longer than Resguard.
-            std::thread::spawn(move || {
-                let args = ["--user", "--scope", "--quiet", "--slice=app.slice", "--", "xdg-open", &p];
-                if let Err(e) = units::run("systemd-run", &args) {
-                    post(move |a| a.say(&trf("Cannot open the file: {}", &[first_line(&e)]), true));
-                }
-            });
+            about::open_outside(a.path.display().to_string());
         });
     });
     api.on_reset_config(|| {
@@ -1635,13 +1640,15 @@ mod tests {
             MetricView {
                 name: name.into(), label: name.into(), percent, percent_text: format!("{percent:.0}%").into(),
                 value_text: value.into(), level, level_text: ["OK", "High", "Critical"][level as usize].into(),
-                warn, critical, in_panel: true, in_overview: true, alert: true, history: model(history.collect()),
+                warn, critical, network: false, speed: 0, line: 0.0, line_known: true, in_panel: true, in_overview: true, alert: true, history: model(history.collect()),
             }
         };
         w.set_metrics(model(vec![
             metric("Processor", 34.0, "2.7 of 8 cores", 85.0, 95.0, 9.0),
             metric("Memory", 80.0, "12.5 of 15.6 GB", 78.0, 90.0, 4.0),
             metric("Disk", 47.0, "220 of 468 GB", 85.0, 95.0, 0.2),
+            MetricView { percent_text: "5.2 MB/s".into(), network: true, line: 100.0, alert: false, ..metric("Download", 44.0, "44% of 100 Mbit/s", 90.0, 98.0, 12.0) },
+            MetricView { percent_text: "310 KB/s".into(), network: true, line: 100.0, alert: false, ..metric("Upload", 3.0, "3% of 100 Mbit/s", 90.0, 98.0, 2.0) },
         ]));
         let app = |name: &str, memory: &str, cpu: &str, share, closable| AppView {
             name: name.into(), memory: memory.into(), cpu: cpu.into(), share, closable,
@@ -1722,7 +1729,7 @@ mod tests {
             ("overview", 0, 0, false), ("overview-collapsed", 0, 0, true), ("performance", 7, 0, false), ("performance-disks", 7, 2, false),
             ("processes", 6, 0, false), ("process", 6, 1, false), ("services", 8, 0, false), ("logs", 9, 0, false), ("limits", 1, 0, false),
             ("warnings", 2, 0, false), ("actions", 10, 0, false), ("disk-space", 4, 0, false), ("developer-folders", 4, 1, false),
-            ("largest-files", 4, 2, false), ("settings", 5, 0, false), ("settings-system", 5, 1, false),
+            ("largest-files", 4, 2, false), ("settings", 5, 0, false), ("settings-system", 5, 1, false), ("about", 5, 2, false),
         ];
         for (theme, (name, tab, part, collapsed)) in ["dark", "light"].into_iter().flat_map(|t| pages.map(|p| (t, p))) {
             w.set_dark(theme == "dark");
@@ -1872,6 +1879,20 @@ mod tests {
         live.set_usage_files(model(vec![usage("~/Videos/holiday.mp4", "8.4 GB", 100.0, false), usage("~/Downloads/ubuntu.iso", "6.2 GB", 74.0, false)]));
         live.set_history_on(true);
         live.set_history_days(30);
+        live.set_update_state(tr("This is the newest version.").into());
+        live.set_update_checked(trf("Last checked: {}", &["2026-12-29 14:02"]).into());
+    }
+
+    #[test]
+    fn the_taskbar_ignores_tiny_changes() {
+        let c = Config::default();
+        let of = |k| c.metrics.0.iter().find(|m| m.kind == k).unwrap();
+        let (memory, download) = (of(Kind::Memory), of(Kind::Download));
+        let r = |percent, used| Reading { percent, used, max: 1e9, guess: false };
+        assert!(is_near(memory, &r(50.0, 0.0), &r(51.0, 0.0)) && !is_near(memory, &r(50.0, 0.0), &r(53.0, 0.0)));
+        assert!(!is_near(memory, &r(79.5, 0.0), &r(80.5, 0.0)), "a new level is shown at once");
+        assert!(is_near(download, &r(0.0, 2e3), &r(0.0, 6e4)), "background traffic");
+        assert!(is_near(download, &r(0.0, 5e6), &r(0.0, 5.5e6)) && !is_near(download, &r(0.0, 5e6), &r(0.0, 9e6)));
     }
 
     #[test]

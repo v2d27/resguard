@@ -16,6 +16,11 @@ fn is_release(text: &str) -> bool {
     text.split_once('-').is_some_and(|(day, time)| digits(day, 8) && digits(time, 4))
 }
 
+/// False for a copy that was built from the source code without a release number.
+pub fn is_a_release(version: &str) -> bool {
+    release_of(version).is_some()
+}
+
 /// The release a version is based on: `20261229-1100-3-gabc` was built 3 commits after `20261229-1100`.
 fn release_of(version: &str) -> Option<&str> {
     version.get(..13).filter(|t| is_release(t) && matches!(version.as_bytes().get(13), None | Some(b'-')))
@@ -62,13 +67,19 @@ impl Updates {
         now.abs_diff(self.checked) >= DAY && self.tried.is_none_or(|t| t.elapsed() >= RETRY)
     }
 
-    /// True when it is time to look again; the caller then does it.
-    pub fn start(&mut self) -> bool {
-        let due = self.is_due(now());
-        if due {
-            self.tried = Some(Instant::now());
-        }
-        due
+    /// True when it is time to look again.
+    pub fn due(&self) -> bool {
+        self.is_due(now())
+    }
+
+    /// The caller looks now.
+    pub fn start(&mut self) {
+        self.tried = Some(Instant::now());
+    }
+
+    /// Seconds since 1970 of the last answer, and the newest release at that time.
+    pub fn last(&self) -> Option<(i64, &str)> {
+        self.latest.as_deref().filter(|_| self.checked > 0).map(|l| (self.checked as i64, l))
     }
 
     pub fn found(&mut self, latest: String) {
@@ -157,8 +168,9 @@ mod tests {
         assert!(u.is_due(1_000_000 + DAY));
         assert!(u.is_due(1_000_000 - DAY), "the clock was wrong");
         assert!(Updates::parse("").is_due(now()), "never looked");
-        assert!(u.start());
-        assert!(!u.start(), "a failed look is not repeated right away");
+        assert!(u.is_due(1_000_000 + DAY));
+        u.start();
+        assert!(!u.is_due(1_000_000 + DAY), "a failed look is not repeated right away");
     }
 
     #[test]

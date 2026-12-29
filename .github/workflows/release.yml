@@ -1,23 +1,80 @@
-# Publishes a release that install.sh downloads. Start it with tools/release.sh
+# Tests every change. A tag from tools/release.sh is also published as a release that install.sh downloads.
+# Tests and package run at the same time. Compiled dependencies come from a cache, which is filled on main:
+# only what is stored there can be used by tags and pull requests.
 name: Release
 on:
   push:
+    branches: [main]
     tags: ["[0-9]+-[0-9]+"] # YYYYMMdd-HHmm
+  pull_request:
 permissions:
-  contents: write
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_INCREMENTAL: 0
 jobs:
-  release:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { name: test, clean: "" }
+          - { name: package, clean: --release }
+    name: ${{ matrix.name }}
     # The oldest supported Ubuntu, so that the program also runs on newer ones.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - name: The tag must look like 20261229-1100
+        if: github.ref_type == 'tag'
         run: '[[ "$GITHUB_REF_NAME" =~ ^[0-9]{8}-[0-9]{4}$ ]]'
-      - run: rustup update stable && rustup default stable
-      - run: cargo test --locked
-      - run: tools/package.sh
+      - id: rust
+        run: echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        id: cache
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ matrix.name }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
+      - if: matrix.name == 'test'
+        run: cargo test --locked
+      - if: matrix.name == 'package'
+        run: tools/package.sh
         env:
-          RESGUARD_VERSION: ${{ github.ref_name }}
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+          RESGUARD_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      - if: matrix.name == 'package' && github.ref_type == 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      # Resguard itself changes every time, so only the dependencies are worth storing.
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean -p resguard ${{ matrix.clean }}
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

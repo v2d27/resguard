@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Runs a test script against a real Resguard in a GNOME session of its own, without a visible window.
+# Your desktop, settings and services are not touched: HOME is a temporary folder, and systemctl, pkexec
+# and notify-send are replaced by scripts that only write down what they were asked.
+#   tools/test-session.sh my-test.sh [program]      (program: target/release/resguard)
+# The test script can use:
+#   $b              the program                   $shell           process number of gnome-shell
+# Only what the test script prints is shown; messages of the desktop are in target/session/desktop.log.
+#   grab NAME       picture target/session/NAME.png
+#   click X Y       press the left button there   move X Y         only move the mouse
+#   close_window    close the Resguard window     menu             texts of the taskbar menu
+#   cpu PID         processor time used so far, in microseconds
+# Needs: gnome-shell Xwayland ffmpeg python3
+set -euo pipefail
+cd "$(dirname "$0")/.."
+script="$(realpath "$1")"
+program="$(realpath "${2:-target/release/resguard}")"
+out="$PWD/target/session"
+mkdir -p "$out"
+tmp="$(mktemp -d)"
+# The desktop mounts folders of its own, which must be gone first.
+finish() {
+  for m in doc gvfs; do fusermount3 -uz "$tmp/run/$m" 2> /dev/null || true; done
+  rm -rf "$tmp" || true
+}
+trap finish EXIT
+mkdir -m700 "$tmp/run" "$tmp/home" "$tmp/bin"
+for tool in notify-send pkexec; do
+  printf '#!/bin/bash\necho "$*" >> "$HOME/%s.log"\n' "$tool" > "$tmp/bin/$tool"
+done
+# Questions are answered by the real one, everything else is refused.
+cat > "$tmp/bin/systemctl" <<'SH'
+#!/bin/bash
+echo "$*" >> "$HOME/systemctl.log"
+case "$1 $2" in "--system show" | "--system --no-pager" | "--system cat") exec /usr/bin/systemctl "$@" ;; esac
+exit 1
+SH
+chmod +x "$tmp/bin/"*
+timeout "${SECONDS_MAX:-90}" env -i PATH="$tmp/bin:/usr/bin:/bin" LANG=en_US.UTF-8 USER="$USER" HOME="$tmp/home" \
+  XDG_RUNTIME_DIR="$tmp/run" XDG_CURRENT_DESKTOP=ubuntu:GNOME GNOME_SHELL_SESSION_MODE=ubuntu XDG_SESSION_TYPE=wayland \
+  LIBGL_ALWAYS_SOFTWARE=1 b="$program" out="$out" tools="$PWD/tools/session" \
+  dbus-run-session -- bash "$PWD/tools/session/inside.sh" "$script" 3>&1 > "$out/desktop.log" 2>&1

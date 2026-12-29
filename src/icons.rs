@@ -39,6 +39,8 @@ impl Glyph {
             Kind::Disk => Self::Disk,
             Kind::Swap => Self::Swap,
             Kind::Io => Self::Wait,
+            // Arrows are a part of every font, see `text`.
+            Kind::Download | Kind::Upload => return None,
         })
     }
 
@@ -59,7 +61,12 @@ impl Glyph {
 }
 
 pub fn text(m: &Metric) -> String {
-    Glyph::of(m).map_or_else(|| m.icon.clone(), |g| g.letter().to_string())
+    match (Glyph::of(m), m.kind) {
+        (Some(g), _) => g.letter().to_string(),
+        (None, Kind::Download) if m.icon.is_empty() => "↓".into(),
+        (None, Kind::Upload) if m.icon.is_empty() => "↑".into(),
+        _ => m.icon.clone(),
+    }
 }
 
 /// GNOME reads new fonts only when it starts. Until then the names are shown instead.

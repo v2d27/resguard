@@ -1,0 +1,55 @@
+import { Theme, Body, Hint, Strong, Line, Section, Action } from "theme.slint";
+import { Api, Live } from "api.slint";
+import { SwitchRow } from "widgets.slint";
+
+component LinkRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <string> button;
+    in property <int> link;
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1; alignment: center; spacing: 2px;
+        Body { text: root.label; font-weight: 500; }
+        Hint { text: root.value; }
+    }
+    VerticalLayout { alignment: center; Action { text: root.button; clicked => { Api.open-link(root.link); } } }
+}
+
+export component AboutPage inherits VerticalLayout {
+    in property <string> version;
+    in property <bool> upgrading;
+    in property <bool> check-updates;
+    spacing: 28px;
+    HorizontalLayout {
+        spacing: 16px; alignment: start;
+        Image { source: @image-url("icon.svg"); width: 56px; height: 56px; }
+        VerticalLayout {
+            alignment: center; spacing: 2px;
+            Text { text: "Resguard"; color: Theme.text; font-size: 20px; font-weight: 600; }
+            Hint { text: @tr("Version {}", root.version); }
+        }
+    }
+    Section {
+        heading: @tr("Updates");
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1; alignment: center; spacing: 2px;
+                Body { text: Live.update-state; font-weight: Live.newer ? 600 : 500; }
+                Hint { text: Live.update-checked; }
+            }
+            if Live.newer: VerticalLayout { alignment: center; Action { text: root.upgrading ? @tr("Upgrading…") : @tr("Restart to upgrade"); primary: true; enabled: !root.upgrading; clicked => { Api.upgrade(); } } }
+            VerticalLayout { alignment: center; Action { text: @tr("Check for updates"); enabled: !Live.looking && !root.upgrading; clicked => { Api.look-for-update(); } } }
+        }
+        SwitchRow { label: @tr("Look for a new version once a day"); help: @tr("Asks GitHub. A button in the sidebar appears when there is one."); checked: root.check-updates; toggled(v) => { Api.option("check-updates", v ? 1 : 0); } }
+    }
+    Section {
+        heading: @tr("Project");
+        LinkRow { label: @tr("Author"); value: "v2d27  ·  github.com/v2d27"; button: @tr("GitHub profile"); link: 0; }
+        LinkRow { label: @tr("Source code"); value: "github.com/v2d27/resguard"; button: @tr("Open"); link: 1; }
+        LinkRow { label: @tr("What is new"); value: @tr("All versions and their changes"); button: @tr("Open"); link: 2; }
+        LinkRow { label: @tr("Problems and ideas"); value: @tr("Tell the author what is missing or does not work"); button: @tr("Open"); link: 3; }
+        VerticalLayout { spacing: 2px; Body { text: @tr("License"); font-weight: 500; } Hint { text: @tr("GPL-3.0: free to use, change and share"); } }
+    }
+}

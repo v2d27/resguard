@@ -107,18 +107,16 @@ mod tests {
     fn everything_has_a_vietnamese_text() {
         let map = parse(PO);
         let mut texts = vec![];
-        for ui in [
-            include_str!("../ui/app.slint"), include_str!("../ui/widgets.slint"), include_str!("../ui/chart.slint"),
-            include_str!("../ui/performance.slint"), include_str!("../ui/process.slint"), include_str!("../ui/services.slint"),
-            include_str!("../ui/logs.slint"), include_str!("../ui/actions.slint"), include_str!("../ui/disk.slint"),
-        ] {
+        // All files, so that a new one cannot be forgotten.
+        let read = |folder: &str, kind: &str| -> Vec<String> {
+            let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(folder);
+            let files = std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path());
+            files.filter(|f| f.extension().is_some_and(|e| e == kind) && !f.ends_with("i18n.rs")).map(|f| std::fs::read_to_string(f).unwrap()).collect()
+        };
+        for ui in &read("ui", "slint") {
             texts.extend(literals(ui, "@tr(\""));
         }
-        for code in [
-            include_str!("app.rs"), include_str!("sample.rs"), include_str!("system.rs"), include_str!("tray.rs"), include_str!("update.rs"),
-            include_str!("processes.rs"), include_str!("app/actions.rs"), include_str!("app/charts.rs"), include_str!("app/disk.rs"),
-            include_str!("app/logs.rs"), include_str!("app/performance.rs"), include_str!("app/processes.rs"), include_str!("app/services.rs"),
-        ] {
+        for code in read("src", "rs").iter().chain(&read("src/app", "rs")) {
             let code = code.split("#[cfg(test)]").next().unwrap();
             for start in ["tr(\"", "trf(\"", "fact(\"", "alarm(\""] {
                 texts.extend(literals(code, start));
@@ -128,7 +126,7 @@ mod tests {
             for (i, l) in lines.iter().enumerate().filter(|(_, l)| ["table(", "chart(", "&[(\"", "[\""].iter().any(|m| l.contains(m)) && !l.contains("fn ")) {
                 let after = if l.trim_end().ends_with(',') { lines.get(i + 1).copied().unwrap_or("") } else { "" };
                 texts.extend([*l, after].iter().flat_map(|l| l.split('"').skip(1).step_by(2)).filter(|t| {
-                    !["Resguard", "ShowItems", "ManagedOOMMemoryPressureLimit"].contains(t) && t.starts_with(|c: char| c.is_uppercase()) && t.contains(|c: char| c.is_lowercase())
+                    !["Resguard", "ShowItems", "ManagedOOMMemoryPressureLimit", "Cargo.toml", "Pipfile", "GetManagedObjects", "RequiredBy", "Requires", "WantedBy", "Wants"].contains(t) && t.starts_with(|c: char| c.is_uppercase()) && t.contains(|c: char| c.is_lowercase())
                 }).map(String::from));
             }
         }

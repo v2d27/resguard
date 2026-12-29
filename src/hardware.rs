@@ -429,7 +429,7 @@ pub fn interfaces() -> Vec<Interface> {
             let d = PathBuf::from("/sys/class/net").join(&name);
             Interface {
                 up: text(d.join("carrier")) == "1",
-                hardware: vitals::is_hardware(&name),
+                hardware: crate::network::is_hardware(&name),
                 mac: text(d.join("address")),
                 addresses: of(&name),
                 mbit: number(d.join("speed")).filter(|s| *s > 0.0),

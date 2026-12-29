@@ -1,6 +1,6 @@
 # Resguard
 
-See processor, memory and disk use in the Ubuntu taskbar, get a warning before the computer gets stuck,
+See processor, memory, disk and network use in the Ubuntu taskbar, get a warning before the computer gets stuck,
 end or limit what takes too much, and clean up what developer tools leave behind. In English and Vietnamese.
 
 ![Resguard in the taskbar](docs/images/taskbar.png)
@@ -45,7 +45,7 @@ curl -fsSL https://github.com/v2d27/resguard/releases/latest/download/install.sh
 | **Limits** | Keep apps within bounds |
 | **Automatic actions** | End or pause a process by itself when usage stays too high, after a countdown you can stop |
 | **Free disk space** | Remove `node_modules`, `.terraform`, `.terragrunt-cache`, Python environments, caches; find the largest files |
-| **Settings** | Theme, language, and the settings of Ubuntu itself |
+| **Settings** | Values in the taskbar, theme, language, updates, and the settings of Ubuntu itself |
 
 Limits and automatic actions are off until you switch them on. Nothing is removed until you confirm.
 

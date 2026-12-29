@@ -121,7 +121,7 @@ impl App {
     /// One step for the charts and the stored history. Runs all the time, so it must stay cheap.
     pub(super) fn measure_vitals(&mut self) {
         let p = &mut self.performance;
-        let v = p.vitals.read(&self.sampler.stat, &self.sampler.info, sample::disk("/").percent as f32);
+        let v = p.vitals.read(&self.sampler.stat, &self.sampler.info, sample::disk("/").percent as f32, [self.sampler.network.received, self.sampler.network.sent]);
         let now = history::now();
         p.live.push_back((now, v));
         while p.live.front().is_some_and(|(t, _)| *t < now - LIVE_SECS) {

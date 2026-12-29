@@ -1787,3 +1787,117 @@ msgstr "{} ngày mai"
 
 msgid "and {} more"
 msgstr "và {} mục nữa"
+
+msgid "Download"
+msgstr "Tải xuống"
+
+msgid "Upload"
+msgstr "Tải lên"
+
+msgid "DOWN"
+msgstr "XUỐNG"
+
+msgid "UP"
+msgstr "LÊN"
+
+msgid "Speed of the line unknown"
+msgstr "Chưa rõ tốc độ đường truyền"
+
+msgid "{} of {} Mbit/s"
+msgstr "{} của {} Mbit/s"
+
+msgid "{} uses the whole connection"
+msgstr "{} đang dùng hết đường truyền"
+
+msgid "{} uses most of the connection"
+msgstr "{} đang dùng phần lớn đường truyền"
+
+msgid "Show in the taskbar"
+msgstr "Hiện trên thanh tác vụ"
+
+msgid "Shown in the taskbar"
+msgstr "Hiện trên thanh tác vụ"
+
+msgid "Choose the values and their order. The menu of the taskbar item has the same list."
+msgstr "Chọn các giá trị và thứ tự của chúng. Menu trên thanh tác vụ cũng có danh sách này."
+
+msgid "Move {} up"
+msgstr "Đưa {} lên"
+
+msgid "Move {} down"
+msgstr "Đưa {} xuống"
+
+msgid "Speed of the line"
+msgstr "Tốc độ đường truyền"
+
+msgid "0 takes the speed of the network card."
+msgstr "0 là dùng tốc độ của card mạng."
+
+msgid "0: speed of the network card, now {} Mbit/s."
+msgstr "0: tốc độ của card mạng, hiện là {} Mbit/s."
+
+msgid "Wi-Fi does not tell its speed. Enter it to get warnings."
+msgstr "Wi-Fi không cho biết tốc độ. Hãy nhập để nhận cảnh báo."
+
+msgid "About"
+msgstr "Giới thiệu"
+
+msgid "Updates"
+msgstr "Cập nhật"
+
+msgid "Check for updates"
+msgstr "Kiểm tra cập nhật"
+
+msgid "Asking GitHub…"
+msgstr "Đang hỏi GitHub…"
+
+msgid "GitHub did not answer. Is there a connection?"
+msgstr "GitHub không trả lời. Có kết nối mạng không?"
+
+msgid "Version {} is available."
+msgstr "Đã có phiên bản {}."
+
+msgid "Not checked yet."
+msgstr "Chưa kiểm tra."
+
+msgid "Built from the source code. The newest release is {}."
+msgstr "Được dựng từ mã nguồn. Bản phát hành mới nhất là {}."
+
+msgid "This is the newest version."
+msgstr "Đây là phiên bản mới nhất."
+
+msgid "Last checked: {}"
+msgstr "Kiểm tra lần cuối: {}"
+
+msgid "Project"
+msgstr "Dự án"
+
+msgid "Author"
+msgstr "Tác giả"
+
+msgid "GitHub profile"
+msgstr "Trang GitHub"
+
+msgid "Source code"
+msgstr "Mã nguồn"
+
+msgid "What is new"
+msgstr "Có gì mới"
+
+msgid "All versions and their changes"
+msgstr "Mọi phiên bản và các thay đổi"
+
+msgid "Problems and ideas"
+msgstr "Lỗi và góp ý"
+
+msgid "Tell the author what is missing or does not work"
+msgstr "Cho tác giả biết điều còn thiếu hoặc bị lỗi"
+
+msgid "License"
+msgstr "Giấy phép"
+
+msgid "GPL-3.0: free to use, change and share"
+msgstr "GPL-3.0: tự do sử dụng, sửa đổi và chia sẻ"
+
+msgid "Open"
+msgstr "Mở"

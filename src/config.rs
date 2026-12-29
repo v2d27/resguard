@@ -130,6 +130,15 @@ pub enum Kind {
     Disk,
     /// Share of time that programs wait for the disk (kernel PSI).
     Io,
+    /// Traffic of all network cards, as a share of the speed of the line.
+    Download,
+    Upload,
+}
+
+impl Kind {
+    pub fn is_network(self) -> bool {
+        matches!(self, Self::Download | Self::Upload)
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -146,6 +155,9 @@ pub struct Metric {
     /// Mount point, only for `disk`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub path: String,
+    /// Speed of the line in Mbit/s, only for `download` and `upload`. 0: the speed of the network card.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub speed: u32,
     pub in_panel: bool,
     #[serde(default = "yes")]
     pub in_overview: bool,
@@ -353,6 +365,10 @@ fn yes() -> bool {
     true
 }
 
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 fn strings(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
@@ -530,6 +546,7 @@ impl Default for Metrics {
             icon: String::new(),
             name: name.into(),
             path: path.into(),
+            speed: 0,
             in_panel,
             in_overview: true,
             alert: true,
@@ -542,6 +559,9 @@ impl Default for Metrics {
             m(Kind::Disk, "DISK", "Disk space", "/", true, 85.0, 95.0),
             m(Kind::Swap, "SWAP", "Swap", "", false, 60.0, 85.0),
             m(Kind::Io, "WAIT", "Disk waiting", "", false, 40.0, 70.0),
+            // A full line is normal during a big download, so nobody is warned without asking for it.
+            Metric { alert: false, ..m(Kind::Download, "DOWN", "Download", "", true, 90.0, 98.0) },
+            Metric { alert: false, ..m(Kind::Upload, "UP", "Upload", "", true, 90.0, 98.0) },
         ])
     }
 }
@@ -681,7 +701,7 @@ impl Default for Cleanup {
 }
 
 impl Config {
-    const SETTINGS_VERSION: u32 = 1;
+    const SETTINGS_VERSION: u32 = 2;
 
     /// The file holds complete lists, so new entries must be added to files of older versions.
     fn upgrade(&mut self) {
@@ -689,6 +709,13 @@ impl Config {
             for new in Cleanup::default().actions {
                 if !self.cleanup.actions.iter().any(|a| a.name == new.name) {
                     self.cleanup.actions.push(new);
+                }
+            }
+        }
+        if self.general.settings_version < 2 {
+            for new in Metrics::default().0.into_iter().filter(|m| m.kind.is_network()) {
+                if !self.metrics.0.iter().any(|m| m.kind == new.kind) {
+                    self.metrics.0.push(new);
                 }
             }
         }
@@ -754,6 +781,7 @@ impl Config {
         self.alerts.repeat_minutes = self.alerts.repeat_minutes.max(1);
         self.limits.reapply_secs = self.limits.reapply_secs.clamp(2, 3600);
         for m in &mut self.metrics.0 {
+            m.speed = m.speed.min(400_000);
             m.warn = m.warn.clamp(1.0, 100.0);
             m.critical = m.critical.clamp(m.warn, 100.0);
         }
@@ -818,6 +846,16 @@ mod tests {
         c.cleanup.actions.truncate(1);
         let again = Config::parse(&toml::to_string_pretty(&c).unwrap()).unwrap();
         assert_eq!(again.cleanup.actions.len(), 1, "removed entries do not come back");
+    }
+
+    #[test]
+    fn older_files_get_the_network_once() {
+        let old = "[general]\nsettings_version=1\n[[metrics]]\nkind='cpu'\nlabel='C'\nname='Mine'\nin_panel=false\nalert=true\nwarn=50\ncritical=60\n";
+        let mut c = Config::parse(old).unwrap();
+        assert_eq!(c.metrics.0.iter().map(|m| m.kind).collect::<Vec<_>>(), [Kind::Cpu, Kind::Download, Kind::Upload]);
+        assert!(c.metrics.0[0].name == "Mine" && !c.metrics.0[0].in_panel, "own values are kept");
+        c.metrics.0.pop();
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()).unwrap().metrics.0.len(), 2, "removed entries do not come back");
     }
 
     #[test]

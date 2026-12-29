@@ -133,6 +133,8 @@ export component Lane inherits HorizontalLayout {
     in property <MetricView> m;
     in property <int> index;
     in property <bool> as-value;
+    // The speed is the most important number in both cases.
+    property <bool> value-first: root.as-value && !root.m.network;
     spacing: 20px; height: 72px;
     VerticalLayout {
         width: 130px; alignment: center; spacing: 2px;
@@ -145,11 +147,11 @@ export component Lane inherits HorizontalLayout {
     VerticalLayout {
         width: 170px; alignment: center;
         Text {
-            text: root.as-value ? root.m.value-text : root.m.percent-text;
+            text: root.value-first ? root.m.value-text : root.m.percent-text;
             color: root.m.level > 0 ? Theme.level(root.m.level) : Theme.text;
-            font-size: root.as-value ? 18px : 24px; font-weight: 600; height: 30px; vertical-alignment: center;
+            font-size: root.value-first ? 18px : 24px; font-weight: 600; height: 30px; vertical-alignment: center;
         }
-        Hint { text: root.as-value ? @tr("{} used", root.m.percent-text) : root.m.value-text; }
+        Hint { text: root.value-first ? @tr("{} used", root.m.percent-text) : root.m.value-text; }
     }
     HorizontalLayout {
         spacing: 10px; padding-top: 8px; padding-bottom: 8px;

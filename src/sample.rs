@@ -3,6 +3,7 @@
 use crate::config::{Config, Format, Kind, Metric};
 use crate::i18n::{tr, trf};
 use crate::icons::{self, Glyph};
+use crate::network::{MBIT, Network};
 use std::fs::read_to_string;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -10,12 +11,14 @@ pub struct Reading {
     pub percent: f64,
     pub used: f64,
     pub max: f64,
+    /// The highest possible value is not known, only assumed. No reason for a warning.
+    pub guess: bool,
 }
 
 impl Reading {
     fn of(used: f64, max: f64) -> Self {
         let percent = if max > 0.0 { (used / max * 100.0).clamp(0.0, 100.0) } else { 0.0 };
-        Self { percent, used, max }
+        Self { percent, used, max, guess: false }
     }
 }
 
@@ -36,6 +39,19 @@ pub fn level(percent: f64, m: &Metric) -> Level {
     }
 }
 
+pub fn level_of(r: &Reading, m: &Metric) -> Level {
+    if r.guess { Level::Ok } else { level(r.percent, m) }
+}
+
+/// Mbit/s that stand for 100% in the charts while the speed of the line is not known.
+const ASSUMED: f64 = 100.0;
+
+/// `chosen` in Mbit/s, 0 for the speed of the network card.
+fn traffic(now: f64, chosen: u32, line: Option<f64>) -> Reading {
+    let max = if chosen > 0 { Some(chosen as f64 * MBIT) } else { line };
+    Reading { guess: max.is_none(), ..Reading::of(now, max.unwrap_or(ASSUMED * MBIT)) }
+}
+
 pub struct Sampler {
     last_cpu: Option<(u64, u64)>,
     pub cores: f64,
@@ -44,13 +60,17 @@ pub struct Sampler {
     /// Texts of the last measurement, for everything else that needs them.
     pub stat: String,
     pub info: String,
+    pub network: Network,
 }
 
 impl Sampler {
     pub fn new() -> Self {
         let info = read_to_string("/proc/meminfo").unwrap_or_default();
         let stat = read_to_string("/proc/stat").unwrap_or_default();
+        let mut network = Network::default();
+        network.read();
         Self {
+            network,
             last_cpu: cpu_times(&stat),
             cores: core_count(&stat) as f64,
             mem_total: mem_field(&info, "MemTotal"),
@@ -70,6 +90,8 @@ impl Sampler {
             _ => 0.0,
         };
         self.last_cpu = now;
+        self.network.read();
+        let net = &mut self.network;
         let readings = metrics
             .iter()
             .map(|m| match m.kind {
@@ -83,6 +105,11 @@ impl Sampler {
                     self.swap_total as f64,
                 ),
                 Kind::Disk => disk(&m.path),
+                Kind::Download | Kind::Upload => {
+                    let now = if m.kind == Kind::Download { net.received } else { net.sent };
+                    let line = if m.speed == 0 { net.line() } else { None };
+                    traffic(now, m.speed, line)
+                }
                 Kind::Io => {
                     let text = read_to_string("/proc/pressure/io").unwrap_or_default();
                     Reading::of(pressure_avg10(&text), 100.0)
@@ -179,20 +206,41 @@ pub fn percent_text(r: &Reading) -> String {
     format!("{:.0}%", r.percent)
 }
 
+/// Traffic, always with the same number of letters, so that the taskbar does not move: `1.2 MB/s`, ` 85 KB/s`.
+fn speed_text(bytes: f64) -> String {
+    let kb = bytes / 1024.0;
+    let text = match kb {
+        k if k < 999.5 => format!("{k:.0} KB/s"),
+        k if k < 9.95 * 1024.0 => format!("{:.1} MB/s", k / 1024.0),
+        k if k < 999.5 * 1024.0 => format!("{:.0} MB/s", k / 1024.0),
+        k => format!("{:.1} GB/s", k / 1024.0 / 1024.0),
+    };
+    PAD.repeat(8usize.saturating_sub(text.len())) + &text
+}
+
+/// The most important number: a share, or for the network the speed.
+pub fn main_text(kind: Kind, r: &Reading) -> String {
+    if kind.is_network() { speed_text(r.used).trim_start_matches(PAD).into() } else { percent_text(r) }
+}
+
 /// Long form for the window and the menu.
 pub fn value_text(kind: Kind, r: &Reading) -> String {
     match kind {
         Kind::Cpu => trf("{} of {} cores", &[&format!("{:.1}", r.used), &format!("{:.0}", r.max)]),
         Kind::Io => trf("{} of the time", &[&percent_text(r)]),
+        Kind::Download | Kind::Upload if r.guess => tr("Speed of the line unknown"),
+        Kind::Download | Kind::Upload => trf("{} of {} Mbit/s", &[&percent_text(r), &format!("{:.0}", r.max / MBIT)]),
         _ if r.max <= 0.0 => tr("Not available"),
         _ => trf("{} of {} GB", &[&number(r.used / GIB), &number(r.max / GIB)]),
     }
 }
 
+const PAD: &str = "\u{2007}"; // blank as wide as a digit
+
 /// Short form for the taskbar. Padded so that the text does not jump around.
 fn panel_value(kind: Kind, r: &Reading, format: Format) -> String {
-    const PAD: &str = "\u{2007}"; // blank as wide as a digit
     match (format, kind) {
+        (_, Kind::Download | Kind::Upload) => speed_text(r.used),
         (Format::Value, Kind::Cpu) => format!("{:.1}/{:.0}", r.used, r.max),
         (Format::Value, Kind::Memory | Kind::Swap | Kind::Disk) => {
             format!("{}/{}G", number(r.used / GIB), number(r.max / GIB))
@@ -214,7 +262,7 @@ pub fn panel_label(c: &Config, readings: &[Reading], icons: bool) -> String {
         .filter(|(m, _)| m.in_panel)
         .enumerate()
         .map(|(i, (m, r))| {
-            let mark = match level(r.percent, m) {
+            let mark = match level_of(r, m) {
                 Level::Ok => "",
                 Level::Warn => &c.panel.warn_marker,
                 Level::Critical => &c.panel.critical_marker,
@@ -266,6 +314,30 @@ mod tests {
         assert!(panel_label(&c, &r, true).starts_with("⚙ \u{2007}8%"), "an own symbol is part of the text");
         c.panel.format = Format::Value;
         assert_eq!(panel_label(&c, &r, false), "CPU 1.0/12     🔴 RAM 14.5/15.4G     DISK 146/177G");
+    }
+
+    #[test]
+    fn traffic_is_a_share_of_the_line() {
+        let r = traffic(6.25e6, 0, Some(100.0 * MBIT));
+        assert!(!r.guess && r.percent == 50.0);
+        assert_eq!(value_text(Kind::Download, &r), "50% of 100 Mbit/s");
+        assert_eq!(main_text(Kind::Download, &r), "6.0 MB/s");
+        assert_eq!(traffic(6.25e6, 50, Some(100.0 * MBIT)).percent, 100.0, "the own value comes first");
+        let c = Config::default();
+        let m = c.metrics.0.iter().find(|m| m.kind == Kind::Download).unwrap();
+        assert_eq!(level_of(&traffic(1e9, 50, None), m), Level::Critical);
+        assert_eq!(level_of(&traffic(1e9, 0, None), m), Level::Ok, "no warning about a line nobody knows");
+    }
+
+    #[test]
+    fn traffic_always_has_the_same_width() {
+        let texts = [0.0, 1023.0 * 1024.0, 1.2e6, 9.99e6, 118e6, 1.2e9].map(speed_text);
+        assert_eq!(texts, ["\u{2007}\u{2007}0 KB/s", "1.0 MB/s", "1.1 MB/s", "9.5 MB/s", "113 MB/s", "1.1 GB/s"]);
+        let c = Config::default();
+        let mut r = vec![Reading::default(); 7];
+        (r[5], r[6]) = (traffic(1.2e6, 0, None), traffic(85.0 * 1024.0, 0, None));
+        assert!(panel_label(&c, &r, true).ends_with("     ↓ 1.1 MB/s     ↑ \u{2007}85 KB/s"));
+        assert!(panel_label(&c, &r, false).ends_with("     DOWN 1.1 MB/s     UP \u{2007}85 KB/s"));
     }
 
     #[test]

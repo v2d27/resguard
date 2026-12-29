@@ -1,13 +1,14 @@
 import { ScrollView, SpinBox, LineEdit, Palette } from "std-widgets.slint";
 import { Theme, Body, Hint, Strong, Title, Line, Press, Section, Action, Toggle, Choice, Tabs } from "theme.slint";
 import { Api, Live, MetricView, AppView, RuleView, SettingView, CleanView, ProcessView } from "api.slint";
-import { Page, TableHead, SlideRow, SwitchRow, ChoiceRow, NumberRow, ProcessRow, Facts } from "widgets.slint";
+import { Page, TableHead, SlideRow, SwitchRow, PlaceRow, ChoiceRow, NumberRow, ProcessRow, Facts } from "widgets.slint";
 import { Lane, LaneLegend, LaneTimes } from "chart.slint";
 import { PerformancePage } from "performance.slint";
 import { ProcessPage } from "process.slint";
 import { ServicesPage } from "services.slint";
 import { LogsPage } from "logs.slint";
 import { ActionsPage, EventsList } from "actions.slint";
+import { AboutPage } from "about.slint";
 import { FoldersPage, UsagePage } from "disk.slint";
 
 export * from "api.slint";
@@ -180,8 +181,14 @@ export component Dashboard inherits Window {
                     clicked => { root.tab = 5; }
                     changed has-hover => { root.show-tip(self.has-hover, self.text, self.absolute-position.y); }
                 }
-                if !root.collapsed: Hint {
-                    text: "  " + @tr("Version {}", root.version); height: 24px; vertical-alignment: center; wrap: no-wrap; font-size: 12px;
+                if !root.collapsed: Rectangle {
+                    height: 24px; border-radius: 4px;
+                    background: about.has-hover ? Theme.hover : transparent;
+                    accessible-role: button;
+                    accessible-label: @tr("Version {}", root.version);
+                    accessible-action-default => { about.clicked(); }
+                    Hint { x: 10px; width: parent.width - 10px; text: @tr("Version {}", root.version); vertical-alignment: center; wrap: no-wrap; font-size: 12px; }
+                    about := Press { clicked => { root.settings-tab = 2; root.tab = 5; } }
                 }
             }
             Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
@@ -395,13 +402,18 @@ export component Dashboard inherits Window {
                 if root.warnings-tab == 0: VerticalLayout { spacing: 24px; for m[i] in root.metrics: Section {
                     Line { }
                     SwitchRow { label: m.name; help: @tr("Now: {}", m.percent-text); checked: m.alert; toggled(v) => { Api.metric-alert(i, v); } }
+                    if m.network: NumberRow {
+                        label: @tr("Speed of the line");
+                        help: m.speed > 0 ? @tr("0 takes the speed of the network card.") : m.line-known ? @tr("0: speed of the network card, now {} Mbit/s.", round(m.line)) : @tr("Wi-Fi does not tell its speed. Enter it to get warnings.");
+                        unit: "Mbit/s"; minimum: 0; maximum: 400000; value: m.speed; edited(v) => { Api.metric-speed(i, v); }
+                    }
                     if m.alert: SlideRow {
                         label: @tr("Warning"); help: @tr("Orange"); minimum: 5; step: 1; value: m.warn;
-                        describe(v) => { round(v) + "%" } commit(v) => { Api.metric-level(i, false, v) }
+                        describe(v) => { round(v) + "%" + (m.network && m.line-known ? "  (" + round(v * m.line / 100) + " Mbit/s)" : "") } commit(v) => { Api.metric-level(i, false, v) }
                     }
                     if m.alert: SlideRow {
                         label: @tr("Critical"); help: @tr("Red"); minimum: 5; step: 1; value: m.critical;
-                        describe(v) => { round(v) + "%" } commit(v) => { Api.metric-level(i, true, v) }
+                        describe(v) => { round(v) + "%" + (m.network && m.line-known ? "  (" + round(v * m.line / 100) + " Mbit/s)" : "") } commit(v) => { Api.metric-level(i, true, v) }
                     }
                 } }
                 if root.warnings-tab == 0: Section {
@@ -456,7 +468,7 @@ export component Dashboard inherits Window {
 
             if root.tab == 5: Page {
                 heading: @tr("Settings");
-                Tabs { options: [@tr("General"), @tr("System")]; current: root.settings-tab; chosen(i) => { root.settings-tab = i; } }
+                Tabs { options: [@tr("General"), @tr("System"), @tr("About")]; current: root.settings-tab; chosen(i) => { root.settings-tab = i; } }
                 if root.settings-tab == 0: VerticalLayout {
                     spacing: 28px;
                     Section {
@@ -472,7 +484,16 @@ export component Dashboard inherits Window {
                         }
                         ChoiceRow { label: @tr("In front of the numbers"); options: [@tr("Symbols"), @tr("Names")]; current: root.labels; chosen(i) => { Api.option("labels", i); } }
                         ChoiceRow { label: @tr("Left click on the taskbar text"); help: @tr("Right click opens the menu."); options: [@tr("Switch format"), @tr("Open the window")]; current: root.click; chosen(i) => { Api.option("click", i); } }
-                        for m[i] in root.metrics: SwitchRow { label: m.name; help: @tr("Short name: {}", m.label); checked: m.in-panel; toggled(v) => { Api.metric-panel(i, v); } }
+                    }
+                    Section {
+                        heading: @tr("Shown in the taskbar");
+                        Hint { text: @tr("Choose the values and their order. The menu of the taskbar item has the same list."); }
+                        for m[i] in root.metrics: PlaceRow {
+                            label: m.name; help: @tr("Short name: {}", m.label); checked: m.in-panel;
+                            first: i == 0; last: i == root.metrics.length - 1;
+                            toggled(v) => { Api.metric-panel(i, v); }
+                            move(up) => { Api.metric-move(i, up); }
+                        }
                     }
                     Section {
                         heading: @tr("Overview page");
@@ -485,7 +506,6 @@ export component Dashboard inherits Window {
                         NumberRow { label: @tr("Measure every"); help: @tr("For the taskbar. A higher number uses less power."); unit: @tr("seconds"); minimum: 1; maximum: 3600; value: root.refresh-secs; edited(v) => { Api.option("refresh", v); } }
                         NumberRow { label: @tr("Measure while this window is open"); unit: @tr("seconds"); minimum: 1; maximum: 3600; value: root.window-refresh-secs; edited(v) => { Api.option("window-refresh", v); } }
                         SwitchRow { label: @tr("Start when I log in"); checked: root.autostart; toggled(v) => { Api.option("autostart", v ? 1 : 0); } }
-                        SwitchRow { label: @tr("Look for a new version once a day"); help: @tr("Asks GitHub. A button in the sidebar appears when there is one."); checked: root.check-updates; toggled(v) => { Api.option("check-updates", v ? 1 : 0); } }
                     }
                     Section {
                         heading: @tr("Stored measurements");
@@ -510,6 +530,7 @@ export component Dashboard inherits Window {
                         }
                     }
                 }
+                if root.settings-tab == 2: AboutPage { version: root.version; upgrading: root.upgrading; check-updates: root.check-updates; }
                 if root.settings-tab == 1: VerticalLayout {
                     spacing: 28px;
                     Section {

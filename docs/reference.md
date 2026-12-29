@@ -21,8 +21,11 @@ therefore adds a small GNOME extension (`packaging/gnome-extension`) that sends 
 GNOME loads it at the next login; without it both buttons open the menu. The usage text is drawn by GNOME,
 the window and the warning tooltip by Slint.
 
-The menu opens the most used pages, silences the warnings, sets how often usage is measured (1 to 60 seconds) and
-switches the format.
+The menu opens the most used pages, silences the warnings, chooses the values in the taskbar, sets how often usage is
+measured (1 to 60 seconds) and switches the format.
+
+**Network:** ↓ download and ↑ upload of all real network cards together; traffic of containers and VPNs passes them anyway.
+Settings > General chooses which values are shown and in which order.
 
 ## Warnings
 
@@ -33,6 +36,11 @@ and an × to close it. "Close all" closes the rest. The window goes away by itse
 page). It is in the window, in the taskbar menu and on the Warnings page, and also holds after a restart
 (`~/.local/state/resguard/silent`). The countdown before an automatic action is always shown, because it is the only
 chance to say no.
+
+**Download and upload** have levels like everything else, as a share of the speed of the line. Their warnings are off at
+first, because a full line is normal during a big download. The speed is the one of the network card; enter your own when
+the internet connection is slower (`speed` of the metric, in Mbit/s). Wi-Fi cards do not tell their speed, so there are no
+warnings on Wi-Fi until you enter it, and the chart takes 100 Mbit/s as 100%.
 
 ## Performance
 
@@ -137,18 +145,19 @@ Unit names of running apps: `systemctl --user list-units --type=scope,slice`
 
 ## New versions
 
-Once a day Resguard asks GitHub for the number of the newest release; nothing about the computer is sent.
-**Restart to upgrade** in the sidebar then downloads that release, installs it like the first time and opens the
-window again. Settings > General switches the check off (`check_updates`). A program built from a commit without
-a release number is never offered an upgrade. The time of the last check is in `~/.local/state/resguard/update`.
+Once a day Resguard asks GitHub for the number of the newest release; nothing about the computer is sent. **Restart to
+upgrade** in the sidebar then downloads that release, installs it like the first time and opens the window again.
+Settings > About has a button to look right away, and switches the daily check off (`check_updates`). A program built
+from a commit without a release number is never offered an upgrade. The time of the last check is in
+`~/.local/state/resguard/update`.
 
 ## Own use of resources
 
-Without the window: well under 1% of one processor core and about 25 MB of memory; with the Performance page open about
-1% of one core. Apps, processes, services and logs are only examined while their page is open, a warning is due or an
-automatic action is on. While nothing is near the
-level of an automatic action, processes are only examined every 3 to 15 seconds. The text in the taskbar follows changes
-below 2 points only every 15 seconds, because drawing it costs the desktop more than the measurement. Searching for folders runs with the lowest priority.
+Without the window: well under 1% of one processor core and about 5 MB of own memory; with the Performance page open
+about 1% of one core. Apps, processes, services and logs are only examined while their page is open, a warning is due or
+an automatic action is on. While nothing is near the level of an automatic action, processes are only examined every 3
+to 15 seconds. The text in the taskbar follows changes below 2 points only every 15 seconds, because drawing it costs
+the desktop more than the measurement. Searching for folders runs with the lowest priority.
 
 Linux counts every file a service has looked at as memory of that service, until somebody else needs it. Resguard gives
 these caches back during and after a search and once a minute. The memory shown for apps and services leaves such caches
@@ -159,7 +168,7 @@ Texts are in `translations/vi/LC_MESSAGES/resguard.po`; a test checks that none 
 ## Command line
 
 `resguard open|toggle|status|test-warning|clear-limits|quit|--version`, see `resguard --help`.
-Log: `journalctl --user -u resguard`. Tests: `cargo test`.
+Log: `journalctl --user -u resguard`. Tests: `cargo test`. `tools/test-session.sh` tries the program in a separate desktop.
 
 ## Build from the source code
 

@@ -17,6 +17,8 @@ pub enum Event {
     Silence(u64),
     /// Seconds between two measurements.
     Interval(u32),
+    /// Show or hide one value in the taskbar.
+    Panel(usize, bool),
     Quit,
 }
 
@@ -31,6 +33,8 @@ pub struct Tray {
     pub silent: String,
     /// Choices in minutes.
     pub silences: Vec<u64>,
+    /// All values, and whether the taskbar shows them.
+    pub values: Vec<(String, bool)>,
     pub interval: f64,
     pub intervals: Vec<u32>,
     /// Makes the menu change together with the language.
@@ -150,6 +154,17 @@ impl ksni::Tray for Tray {
             item(&format!("{} ({})", tr("Turn warnings on again"), self.silent), Event::Silence(0))
         };
         let every = trf("Measure every {} seconds", &[&self.interval.to_string()]);
+        let values = self.values.iter().enumerate().map(|(i, (name, on))| {
+            let on = *on;
+            CheckmarkItem {
+                label: name.replace('_', "__"),
+                checked: on,
+                activate: Box::new(move |_, _| send(Event::Panel(i, !on))),
+                ..Default::default()
+            }
+            .into()
+        });
+        let values = Submenu { label: tr("Show in the taskbar"), submenu: values.collect(), ..Default::default() };
         // Pages first, then what changes the taskbar. No numbers: they are in the taskbar already.
         vec![
             item(&tr("Open Resguard"), Event::Open(0)),
@@ -158,6 +173,7 @@ impl ksni::Tray for Tray {
             item(&tr("Free disk space"), Event::Open(4)),
             MenuItem::Separator,
             silence,
+            values.into(),
             Submenu { label: every, submenu: choices.collect(), ..Default::default() }.into(),
             item(&self.toggle_text, Event::Toggle),
             MenuItem::Separator,

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Keeps the rules for commits from CLAUDE.md. Switched on by tools/setup.sh.
+set -euo pipefail
+fail() { echo "commit refused: $*" >&2; exit 1; }
+for who in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+  [[ "$(git var "$who")" == *"@users.noreply.github.com>"* ]] || fail "$who is not a GitHub noreply address, run tools/setup.sh"
+done
+! grep -qiE '^co-authored-by:.*(claude|anthropic)' "$1" || fail "no Claude co-author line"
+# Words that must never appear here. The list is private and not a part of the repository.
+words="$(git rev-parse --git-path info/private-words)"
+[[ ! -s "$words" ]] || {
+  ! grep -qiwFf "$words" "$1" || fail "the message contains a private word"
+  ! git diff --cached | grep '^+' | grep -qiwFf "$words" || fail "the changes contain a private word"
+}

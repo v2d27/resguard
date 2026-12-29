@@ -1,10 +1,10 @@
 //! Warnings: the small window under the taskbar, notifications of Ubuntu, and silence for some hours.
 
 use super::{App, NEXT_IS_TIP, heading, post, shown_name, update_model, with};
-use crate::config::Kind;
+use crate::config::{Kind, Metric};
 use crate::history::{clock, date, now, state_dir};
 use crate::i18n::{self, tr, trf};
-use crate::sample::{self, Level, level};
+use crate::sample::{self, Level, Reading, level_of};
 use crate::units::App as RunningApp;
 use crate::{NoteView, Tip};
 use slint::winit_030::WinitWindowAccessor;
@@ -58,6 +58,16 @@ pub fn minutes_text(m: u64) -> String {
 /// The same for the small window.
 fn short_text(m: u64) -> SharedString {
     if m % 60 == 0 { trf("{} h", &[&(m / 60).to_string()]) } else { minutes_text(m) }.into()
+}
+
+fn detail(m: &Metric, r: &Reading) -> String {
+    let value = sample::value_text(m.kind, r);
+    match m.kind {
+        Kind::Io => trf("Programs waited for the disk {} of the time.", &[&sample::percent_text(r)]),
+        Kind::Disk => trf("{} used on {}", &[&value, &m.path]),
+        Kind::Download | Kind::Upload => format!("{}, {value}", sample::main_text(m.kind, r)),
+        _ => trf("{} used", &[&value]),
+    }
 }
 
 impl Tips {
@@ -131,6 +141,10 @@ impl App {
         let now = std::time::Instant::now();
         let mut new = vec![];
         for (i, m) in self.config.metrics.0.iter().enumerate().filter(|(_, m)| m.alert) {
+            // Nobody knows whether this is much.
+            if self.readings[i].guess {
+                continue;
+            }
             if let Some(l) = self.alerts[i].step(now, self.readings[i].percent, m, &self.config.alerts) {
                 new.push((i, l));
             }
@@ -142,7 +156,7 @@ impl App {
     }
 
     pub(super) fn warn(&mut self, new: Vec<(usize, Level)>) {
-        let about_apps = |k: Kind| !matches!(k, Kind::Disk | Kind::Io);
+        let about_apps = |k: Kind| matches!(k, Kind::Cpu | Kind::Memory | Kind::Swap);
         if new.iter().any(|(i, _)| self.config.metrics.0.get(*i).is_some_and(|m| about_apps(m.kind))) {
             self.apps = self.app_sampler.read(&self.config.general.app_names);
         }
@@ -168,19 +182,15 @@ impl App {
 
     fn note(&self, i: usize, l: Level) -> Option<Note> {
         let (m, r) = (self.config.metrics.0.get(i)?, self.readings.get(i)?);
-        let detail = match m.kind {
-            Kind::Io => trf("Programs waited for the disk {} of the time.", &[&sample::percent_text(r)]),
-            Kind::Disk => trf("{} used on {}", &[&sample::value_text(m.kind, r), &m.path]),
-            _ => trf("{} used", &[&sample::value_text(m.kind, r)]),
-        };
         // Memory and processor: the page where the cause can be ended.
         let (page, page_text) = match m.kind {
             Kind::Disk => (4, tr("Free space")),
             Kind::Io => (0, tr("See details")),
+            Kind::Download | Kind::Upload => (7, tr("See details")),
             _ => (6, tr("See processes")),
         };
         let view = NoteView {
-            title: heading(m, l).into(), detail: detail.into(), apps: self.heaviest(m.kind).into(), page_text: page_text.into(),
+            title: heading(m, l).into(), detail: detail(m, r).into(), apps: self.heaviest(m.kind).into(), page_text: page_text.into(),
             percent: r.percent as f32, level: l as i32,
         };
         Some(Note { metric: i, view, page })
@@ -197,7 +207,7 @@ impl App {
                 list(&v, &|a| trf("{} cores", &[&format!("{:.1}", a.cores)]))
             }
             Kind::Memory | Kind::Swap => list(&v, &|a| sample::size(a.memory as f64)),
-            Kind::Disk | Kind::Io => String::new(),
+            _ => String::new(),
         }
     }
 
@@ -240,6 +250,13 @@ impl App {
         }
     }
 
+    /// Two values changed their places.
+    pub(super) fn swap_warnings(&mut self, i: usize, j: usize) {
+        for n in &mut self.tips.notes {
+            n.metric = if n.metric == i { j } else if n.metric == j { i } else { n.metric };
+        }
+    }
+
     pub(super) fn close_warnings(&mut self) {
         self.tips.notes.clear();
         self.tips.timer.stop();
@@ -269,7 +286,8 @@ impl App {
         for n in &mut notes {
             let (Some(m), Some(r)) = (self.config.metrics.0.get(n.metric), self.readings.get(n.metric)) else { continue };
             n.view.percent = r.percent as f32;
-            n.view.level = (level(r.percent, m) as i32).max(Level::Warn as i32);
+            n.view.level = (level_of(r, m) as i32).max(Level::Warn as i32);
+            n.view.detail = detail(m, r).into();
         }
         self.tips.notes = notes;
         self.fill_tip();

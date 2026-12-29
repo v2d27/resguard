@@ -1,6 +1,8 @@
 export struct MetricView {
     name: string, label: string, percent: float, percent-text: string, value-text: string,
     level: int, level-text: string, warn: float, critical: float, in-panel: bool, in-overview: bool, alert: bool,
+    // Download and upload: chosen speed of the line (0: automatic), the speed in use, and whether it is known. Mbit/s
+    network: bool, speed: int, line: float, line-known: bool,
     // -1 where nothing was measured
     history: [float],
 }
@@ -67,6 +69,10 @@ export global Api {
     pure callback rule-text(string, float) -> string;
     callback preset(int);
     callback metric-panel(int, bool);
+    // metric, up
+    callback metric-move(int, bool);
+    // metric, Mbit/s
+    callback metric-speed(int, int);
     callback metric-alert(int, bool);
     callback metric-level(int, bool, float) -> float;
     callback option(string, int);
@@ -77,6 +83,8 @@ export global Api {
     callback system-undo();
     callback clean(int);
     callback upgrade();
+    callback look-for-update();
+    callback open-link(int);
     callback open-config();
     callback reset-config();
     callback tab-opened(int);
@@ -134,6 +142,11 @@ export global Live {
     in property <[Fact]> computer;
     in property <int> failed-services;
     in property <int> warnings-now;
+
+    in property <bool> newer;
+    in property <bool> looking;
+    in property <string> update-state;
+    in property <string> update-checked;
 
     // 0 processor, 1 memory, 2 disks, 3 network
     in-out property <int> part;

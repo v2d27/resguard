@@ -75,6 +75,43 @@ export component SwitchRow inherits HorizontalLayout {
     VerticalLayout { alignment: center; Toggle { checked: root.checked; label: root.label; toggled(v) => { root.toggled(v); } } }
 }
 
+component Step inherits Rectangle {
+    in property <string> sign;
+    in property <string> label;
+    in property <bool> enabled;
+    callback clicked;
+    width: 28px; height: 28px; border-radius: 4px; opacity: root.enabled ? 1 : 0.3;
+    background: press.has-hover && root.enabled ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    Text { text: root.sign; font-size: 15px; color: Theme.soft; horizontal-alignment: center; vertical-alignment: center; }
+    press := Press { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// One value of the taskbar: its place and whether it is shown.
+export component PlaceRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> help;
+    in property <bool> checked;
+    in property <bool> first;
+    in property <bool> last;
+    callback toggled(bool);
+    callback move(bool);
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1; alignment: center; spacing: 2px;
+        Body { text: root.label; font-weight: 500; }
+        Hint { text: root.help; }
+    }
+    VerticalLayout { alignment: center; HorizontalLayout {
+        Step { sign: "↑"; label: @tr("Move {} up", root.label); enabled: !root.first; clicked => { root.move(true); } }
+        Step { sign: "↓"; label: @tr("Move {} down", root.label); enabled: !root.last; clicked => { root.move(false); } }
+    } }
+    VerticalLayout { alignment: center; Toggle { checked: root.checked; label: root.label; toggled(v) => { root.toggled(v); } } }
+}
+
 export component ChoiceRow inherits HorizontalLayout {
     in property <string> label;
     in property <string> help;
