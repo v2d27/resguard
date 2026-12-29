@@ -9,6 +9,7 @@ use crate::processes::{self, Id, Process, ProcessSampler, Reason};
 use crate::sample::{self, Level, Reading, Sampler, level};
 use crate::tray::{self, Event, Tray};
 use crate::units::{self, App as RunningApp, AppSampler};
+use crate::update::{self, Updates};
 use crate::{Api, AppView, CleanView, Dashboard, MetricView, ProcessView, RuleView, SettingView, Tip, system};
 use ksni::blocking::Handle;
 use slint::winit_030::WinitWindowAccessor;
@@ -64,6 +65,8 @@ pub struct App {
     system_now: Vec<Option<i64>>,
     system_new: BTreeMap<String, i64>,
     clean: Vec<(String, String, bool)>, // size, state, busy
+    updates: Updates,
+    upgrading: bool,
 }
 
 fn with<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
@@ -184,6 +187,8 @@ pub fn start(open: Option<i32>) -> Result<(), String> {
         system_now: vec![],
         system_new: BTreeMap::new(),
         clean: vec![],
+        updates: Updates::load(),
+        upgrading: false,
         config,
     };
     i18n::select(&app.config.general.language);
@@ -240,6 +245,7 @@ impl App {
         if due {
             self.sync_limits();
         }
+        self.look_for_update();
         self.show_live();
     }
 
@@ -885,6 +891,7 @@ impl App {
         let (c, a) = (&self.config, &self.config.alerts);
         w.set_dark(c.general.theme != "light");
         w.set_collapsed(c.general.sidebar_collapsed);
+        self.show_update();
         w.set_presets(model(c.limits.presets.iter().map(|p| tr(&p.name).into()).collect()));
         w.set_refresh_secs(c.general.refresh_secs.round().max(1.0) as i32);
         w.set_window_refresh_secs(c.general.window_refresh_secs.round().max(1.0) as i32);
@@ -922,6 +929,7 @@ impl App {
             "corner" => c.alerts.corner = CORNERS[(v as usize).min(3)].into(),
             "click" => c.panel.click = if on { Gesture::Open } else { Gesture::Toggle },
             "labels" => c.panel.labels = if on { Labels::Text } else { Labels::Icons },
+            "check-updates" => c.general.check_updates = on,
             "sidebar" => c.general.sidebar_collapsed = on,
             "theme" => c.general.theme = if on { "light" } else { "dark" }.into(),
             "refresh" => c.general.refresh_secs = v as f64,
@@ -946,6 +954,51 @@ impl App {
         if name == "labels" && !on && !icons::font_ready() {
             self.say(&tr("Saved. Log out of Ubuntu and in again to see the symbols."), false);
         }
+    }
+
+    // ---- new versions ----
+
+    fn look_for_update(&mut self) {
+        if !self.config.general.check_updates || !self.updates.start() {
+            return;
+        }
+        self.job(|| match update::latest() {
+            Ok(latest) => post(|a| {
+                a.updates.found(latest);
+                a.show_update();
+            }),
+            // Often there is just no connection; it is tried again later.
+            Err(e) => eprintln!("resguard: no answer about new versions: {e}"),
+        });
+    }
+
+    fn show_update(&self) {
+        let Some(w) = &self.window else { return };
+        let on = self.config.general.check_updates;
+        w.set_check_updates(on);
+        w.set_upgrade(on && self.updates.newer_than(crate::VERSION).is_some());
+        w.set_upgrading(self.upgrading);
+    }
+
+    fn upgrade(&mut self) {
+        let Some(release) = self.updates.newer_than(crate::VERSION).map(String::from) else { return };
+        if self.upgrading {
+            return;
+        }
+        self.upgrading = true;
+        self.show_update();
+        // Not in the queue of the other jobs: limits must still work during the download.
+        std::thread::spawn(move || {
+            let result = update::install(&release);
+            post(move |a| {
+                a.upgrading = false;
+                a.show_update();
+                if let Err(e) = result {
+                    eprintln!("resguard: upgrade: {e}");
+                    a.say(&tr("The upgrade did not work. Details: journalctl --user -u resguard-upgrade"), true);
+                }
+            });
+        });
     }
 
     // ---- Ubuntu settings ----
@@ -1201,6 +1254,9 @@ fn folder_size(paths: &[String]) -> String {
 /// Connects the buttons of the window.
 fn connect(w: &Dashboard) {
     let api = w.global::<Api>();
+    api.on_upgrade(|| {
+        with(App::upgrade);
+    });
     api.on_choose_format(|i| {
         with(|a| a.choose_format(Some(if i == 0 { Format::Percent } else { Format::Value })));
     });
@@ -1432,6 +1488,18 @@ mod tests {
         assert_eq!(w.get_tab(), 5, "pages keep their names without text");
         press(&w, "Expand sidebar");
         assert_eq!(log.take(), ["sidebar 0"]);
+
+        let l = log.clone();
+        api.on_upgrade(move || l.borrow_mut().push("upgrade".into()));
+        let upgrade = || ElementHandle::find_by_accessible_label(&w, "Restart to upgrade").next();
+        assert!(upgrade().is_none(), "only shown when there is a newer version");
+        w.set_upgrade(true);
+        press(&w, "Restart to upgrade");
+        w.set_collapsed(false);
+        press(&w, "Restart to upgrade");
+        assert_eq!(log.take(), ["upgrade", "upgrade"], "works in both widths of the sidebar");
+        w.set_upgrading(true);
+        assert!(upgrade().is_none(), "a second click is not possible");
         press(&w, "System");
         let apply = ElementHandle::find_by_accessible_label(&w, "Apply").next().unwrap();
         apply.invoke_accessible_default_action();
@@ -1577,6 +1645,8 @@ mod tests {
             w.set_tab(tab);
             w.set_settings_tab(part);
             w.set_collapsed(collapsed);
+            w.set_upgrade(collapsed);
+            w.set_check_updates(true);
             // The sidebar needs a moment to change its width.
             slint::platform::update_timers_and_animations();
             std::thread::sleep(Duration::from_millis(200));

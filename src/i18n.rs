@@ -107,7 +107,7 @@ mod tests {
     fn everything_has_a_vietnamese_text() {
         let map = parse(PO);
         let mut texts = literals(include_str!("../ui/app.slint"), "@tr(\"");
-        for code in [include_str!("app.rs"), include_str!("sample.rs"), include_str!("system.rs"), include_str!("tray.rs")] {
+        for code in [include_str!("app.rs"), include_str!("sample.rs"), include_str!("system.rs"), include_str!("tray.rs"), include_str!("update.rs")] {
             let code = code.split("#[cfg(test)]").next().unwrap();
             texts.extend(literals(code, "tr(\""));
             texts.extend(literals(code, "trf(\""));

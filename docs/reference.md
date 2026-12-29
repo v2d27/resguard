@@ -61,6 +61,13 @@ immediately. A file with a mistake is reported and not overwritten.
 
 Unit names of running apps: `systemctl --user list-units --type=scope,slice`
 
+## New versions
+
+Once a day Resguard asks GitHub for the number of the newest release; nothing about the computer is sent.
+**Restart to upgrade** in the sidebar then downloads that release, installs it like the first time and opens the
+window again. Settings > General switches the check off (`check_updates`). A program built from a commit without
+a release number is never offered an upgrade. The time of the last check is in `~/.local/state/resguard/update`.
+
 ## Own use of resources
 
 Without the window: well under 1% of one processor core and about 25 MB of memory. Apps and processes are

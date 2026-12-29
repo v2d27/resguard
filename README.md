@@ -24,7 +24,7 @@ curl -fsSL https://github.com/v2d27/resguard/releases/latest/download/install.sh
 
 Then **log out and in once**. Resguard starts by itself from now on.
 
-Run the same command again to update. To uninstall, put `-s remove` at the end:
+When there is a new version, **Restart to upgrade** appears in the sidebar. To uninstall, put `-s remove` at the end:
 
 ```bash
 curl -fsSL https://github.com/v2d27/resguard/releases/latest/download/install.sh | bash -s remove

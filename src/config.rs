@@ -39,6 +39,8 @@ pub struct General {
     pub window_height: f32,
     /// Show only the symbols of the pages.
     pub sidebar_collapsed: bool,
+    /// Ask GitHub once a day for a newer release.
+    pub check_updates: bool,
     /// Text to look for in a systemd unit name -> name shown to the user.
     pub app_names: Vec<AppName>,
 }
@@ -294,6 +296,7 @@ impl Default for General {
             window_width: 1040.0,
             window_height: 740.0,
             sidebar_collapsed: false,
+            check_updates: true,
             app_names: names
                 .iter()
                 .map(|(c, n)| AppName { contains: c.to_string(), name: n.to_string() })

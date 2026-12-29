@@ -11,6 +11,7 @@ mod sample;
 mod system;
 mod tray;
 mod units;
+mod update;
 
 slint::include_modules!();
 

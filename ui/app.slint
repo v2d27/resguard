@@ -42,6 +42,7 @@ export global Api {
     callback system-apply();
     callback system-undo();
     callback clean(int);
+    callback upgrade();
     callback open-config();
     callback reset-config();
     callback tab-opened(int);
@@ -50,6 +51,7 @@ export global Api {
 component NavItem inherits Rectangle {
     in property <string> text;
     in property <image> icon;
+    in property <color> tint: active ? Theme.text : Theme.soft;
     in property <bool> active;
     in property <bool> collapsed;
     out property <bool> has-hover: press.has-hover;
@@ -63,7 +65,7 @@ component NavItem inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     Image {
         x: 10px; width: 20px; height: 20px;
-        source: root.icon; colorize: root.active ? Theme.text : Theme.soft;
+        source: root.icon; colorize: root.tint;
     }
     if !root.collapsed: Text {
         x: 42px; width: parent.width - 50px; height: parent.height;
@@ -308,6 +310,10 @@ export component Dashboard inherits Window {
     in property <bool> keep-limits;
     in property <string> config-path;
     in property <string> version;
+    // A newer version can be installed; it is being installed.
+    in property <bool> upgrade;
+    in property <bool> upgrading;
+    in property <bool> check-updates;
     in-out property <string> confirm-close;
     in-out property <int> confirm-clean: -1;
     in-out property <bool> confirm-reset;
@@ -360,6 +366,19 @@ export component Dashboard inherits Window {
                     changed has-hover => { root.show-tip(self.has-hover, t.text, self.absolute-position.y); }
                 }
                 Rectangle { vertical-stretch: 1; }
+                if root.upgrade && root.collapsed: NavItem {
+                    text: root.upgrading ? @tr("Upgrading…") : @tr("Restart to upgrade"); icon: @image-url("icons/upgrade.svg"); tint: Theme.accent; collapsed: true;
+                    clicked => { Api.upgrade(); }
+                    changed has-hover => { root.show-tip(self.has-hover, self.text, self.absolute-position.y); }
+                }
+                if root.upgrade && !root.collapsed: HorizontalLayout {
+                    alignment: start; padding-left: 10px; padding-bottom: 6px;
+                    Action {
+                        text: root.upgrading ? @tr("Upgrading…") : @tr("Restart to upgrade");
+                        primary: true; quiet: true; enabled: !root.upgrading;
+                        clicked => { Api.upgrade(); }
+                    }
+                }
                 NavItem {
                     text: @tr("Settings"); icon: @image-url("icons/settings.svg"); active: root.tab == 5; collapsed: root.collapsed;
                     clicked => { root.tab = 5; }
@@ -610,6 +629,7 @@ export component Dashboard inherits Window {
                         NumberRow { label: @tr("Measure every"); help: @tr("For the taskbar. A higher number uses less power."); unit: @tr("seconds"); minimum: 1; maximum: 3600; value: root.refresh-secs; edited(v) => { Api.option("refresh", v); } }
                         NumberRow { label: @tr("Measure while this window is open"); unit: @tr("seconds"); minimum: 1; maximum: 3600; value: root.window-refresh-secs; edited(v) => { Api.option("window-refresh", v); } }
                         SwitchRow { label: @tr("Start when I log in"); checked: root.autostart; toggled(v) => { Api.option("autostart", v ? 1 : 0); } }
+                        SwitchRow { label: @tr("Look for a new version once a day"); help: @tr("Asks GitHub. A button in the sidebar appears when there is one."); checked: root.check-updates; toggled(v) => { Api.option("check-updates", v ? 1 : 0); } }
                     }
                     Section {
                         heading: @tr("All settings");

@@ -677,3 +677,18 @@ msgstr "Thu gọn thanh bên"
 
 msgid "Expand sidebar"
 msgstr "Mở rộng thanh bên"
+
+msgid "Restart to upgrade"
+msgstr "Mở lại để nâng cấp"
+
+msgid "Upgrading…"
+msgstr "Đang nâng cấp…"
+
+msgid "Look for a new version once a day"
+msgstr "Tìm phiên bản mới mỗi ngày một lần"
+
+msgid "Asks GitHub. A button in the sidebar appears when there is one."
+msgstr "Hỏi GitHub. Khi có phiên bản mới, một nút sẽ hiện ở thanh bên."
+
+msgid "The upgrade did not work. Details: journalctl --user -u resguard-upgrade"
+msgstr "Nâng cấp không thành công. Chi tiết: journalctl --user -u resguard-upgrade"
