@@ -1,0 +1,18 @@
+[Unit]
+Description=Resource monitor and app limits in the taskbar
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Environment=RESGUARD_SERVICE=1
+ExecStart=%h/.local/bin/resguard
+ExecStopPost=%h/.local/bin/resguard clear-limits --unless-kept
+Restart=on-failure
+RestartSec=5
+# Outside app.slice, so the monitor keeps working when all apps are limited.
+Slice=session.slice
+# Clean-up commands also run in here.
+MemoryMax=1G
+
+[Install]
+WantedBy=graphical-session.target

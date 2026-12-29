@@ -1,0 +1,6 @@
+{
+  "uuid": "resguard@local",
+  "name": "Resguard clicks",
+  "description": "Left click on the Resguard item in the taskbar is sent to Resguard; right click opens its menu.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"]
+}

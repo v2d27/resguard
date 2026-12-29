@@ -1,0 +1,136 @@
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    in property <bool> dark: true;
+    out property <color> bg: dark ? #14161b : #f3f5f9;
+    out property <color> side: dark ? #1b1e25 : #ffffff;
+    out property <color> card: dark ? #20242d : #ffffff;
+    out property <color> line: dark ? #343a47 : #d5dae3;
+    out property <color> track: dark ? #353b48 : #e0e4ec;
+    out property <color> text: dark ? #f4f6fa : #171a21;
+    out property <color> soft: dark ? #b9c0ce : #4c5566;
+    out property <color> accent: dark ? #6aa5ff : #1f5fd0;
+    out property <color> accent-bg: dark ? #28395a : #dfe9fc;
+    out property <color> ok: dark ? #3ecf8e : #14804f;
+    out property <color> warn: dark ? #ffb43d : #a85b00;
+    out property <color> critical: dark ? #ff6b6b : #c42b2b;
+
+    public pure function level(l: int) -> color {
+        l == 2 ? critical : l == 1 ? warn : ok
+    }
+}
+
+// Text sizes used everywhere, so nothing gets too small to read.
+export component Body inherits Text { color: Theme.text; font-size: 15px; vertical-alignment: center; }
+export component Hint inherits Text { color: Theme.soft; font-size: 14px; wrap: word-wrap; }
+export component Strong inherits Text { color: Theme.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+export component Title inherits Text { color: Theme.text; font-size: 26px; font-weight: 700; }
+
+export component Card inherits Rectangle {
+    in property <length> pad: 18px;
+    in property <length> gap: 10px;
+    background: Theme.card;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.line;
+    VerticalLayout { padding: root.pad; spacing: root.gap; @children }
+}
+
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.ok;
+    height: 26px;
+    border-radius: 13px;
+    background: root.tint.with-alpha(18%);
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 12px;
+        Text { text: root.text; color: root.tint; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+    }
+}
+
+export component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    callback clicked;
+    property <color> tint: danger ? Theme.critical : Theme.accent;
+    height: 36px;
+    horizontal-stretch: 0;
+    border-radius: 8px;
+    border-width: primary ? 0px : 1px;
+    border-color: danger ? Theme.critical : Theme.line;
+    opacity: enabled ? 1 : 0.45;
+    background: primary ? (touch.has-hover ? tint.darker(10%) : tint)
+        : touch.has-hover ? tint.with-alpha(18%) : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 16px;
+        Text {
+            text: root.text; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-alignment: center;
+            color: root.primary ? (Theme.dark ? #0d1420 : #ffffff) : root.danger ? Theme.critical : Theme.text;
+        }
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component Toggle inherits Rectangle {
+    in property <bool> checked;
+    in property <string> label;
+    callback toggled(bool);
+    width: 48px; height: 28px;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.toggled(!root.checked); }
+    Rectangle {
+        border-radius: 14px;
+        background: root.checked ? Theme.accent : Theme.track;
+        border-width: root.checked ? 0px : 1px;
+        border-color: Theme.soft;
+        Rectangle {
+            width: 20px; height: 20px; border-radius: 10px; y: 4px;
+            x: root.checked ? parent.width - 24px : 4px;
+            background: root.checked && Theme.dark ? #0d1420 : root.checked ? #ffffff : Theme.soft;
+            animate x { duration: 120ms; }
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.toggled(!root.checked); } }
+}
+
+// Two or more choices side by side; the active one is filled.
+export component Choice inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback chosen(int);
+    height: 38px;
+    border-radius: 9px;
+    horizontal-stretch: 0;
+    background: Theme.bg;
+    border-width: 1px;
+    border-color: Theme.line;
+    HorizontalLayout {
+        padding: 4px; spacing: 4px;
+        for o[i] in root.options: Rectangle {
+            border-radius: 6px;
+            background: i == root.current ? Theme.accent : t.has-hover ? Theme.track : transparent;
+            HorizontalLayout {
+                padding-left: 14px; padding-right: 14px;
+                Text {
+                    text: o; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-alignment: center;
+                    color: i == root.current ? (Theme.dark ? #0d1420 : #ffffff) : Theme.text;
+                }
+            }
+            t := TouchArea { mouse-cursor: pointer; clicked => { root.chosen(i); } }
+            accessible-role: button;
+            accessible-label: o;
+            accessible-checkable: true;
+            accessible-checked: i == root.current;
+            accessible-action-default => { root.chosen(i); }
+        }
+    }
+}

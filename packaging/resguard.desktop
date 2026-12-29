@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Resguard
+Comment=See and limit the use of processor, memory and disk
+Exec=sh -c "exec \\"\\$HOME/.local/bin/resguard\\" open"
+Icon=resguard
+Categories=System;Monitor;
+StartupWMClass=resguard

@@ -1,0 +1,1438 @@
+//! Connects measurements, taskbar item, windows and limits. Runs on the UI thread.
+
+use crate::alerts::State;
+use crate::config::{Config, Format, Gesture, Kind, Labels, Metric};
+use crate::i18n::{self, tr, trf};
+use crate::icons::{self, Glyph};
+use crate::limits::{self, Applied, Machine};
+use crate::processes::{self, Id, Process, ProcessSampler, Reason};
+use crate::sample::{self, Level, Reading, Sampler, level};
+use crate::tray::{self, Event, Tray};
+use crate::units::{self, App as RunningApp, AppSampler};
+use crate::{Api, AppView, CleanView, Dashboard, MetricView, ProcessView, RuleView, SettingView, Tip, system};
+use ksni::blocking::Handle;
+use slint::winit_030::WinitWindowAccessor;
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    /// Set while the warning window is created, see the hook in `main`.
+    pub static NEXT_IS_TIP: Cell<bool> = const { Cell::new(false) };
+    /// Copy for `rule_text`, which the window may call while it draws.
+    static MACHINE: Cell<Machine> = const { Cell::new(Machine { cores: 1.0, memory: 0, swap: 0 }) };
+}
+
+type Job = Box<dyn FnOnce() + Send>;
+const CORNERS: [&str; 4] = ["top-right", "top-left", "bottom-right", "bottom-left"];
+const SERVICE: &str = "resguard.service";
+
+pub struct App {
+    config: Config,
+    path: PathBuf,
+    changed_at: Option<SystemTime>,
+    sampler: Sampler,
+    app_sampler: AppSampler,
+    apps: Vec<RunningApp>,
+    readings: Vec<Reading>,
+    process_sampler: ProcessSampler,
+    processes: Vec<Process>,
+    process_filter: String,
+    by_cpu: bool,
+    /// Processes that were asked to end, and when.
+    ending: HashMap<Id, Instant>,
+    menu_open: bool,
+    history: Vec<VecDeque<f32>>,
+    alerts: Vec<State>,
+    quiet_until: Option<Instant>,
+    tray: Option<Handle<Tray>>,
+    tray_shown: Option<Tray>,
+    window: Option<Dashboard>,
+    tip: Option<Tip>,
+    tick: Timer,
+    tip_timer: Timer,
+    message_timer: Timer,
+    worker: Sender<Job>,
+    applied: Arc<Mutex<Applied>>,
+    limits_at: Option<Instant>,
+    system_now: Vec<Option<i64>>,
+    system_new: BTreeMap<String, i64>,
+    clean: Vec<(String, String, bool)>, // size, state, busy
+}
+
+fn with<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    APP.with(|a| match a.try_borrow_mut() {
+        Ok(mut a) => a.as_mut().map(f),
+        Err(_) => {
+            eprintln!("resguard: event skipped, the app was busy");
+            None
+        }
+    })
+}
+
+/// Runs on the UI thread later; usable from any thread.
+fn post(f: impl FnOnce(&mut App) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || {
+        with(f);
+    });
+}
+
+fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+    ModelRc::from(Rc::new(VecModel::from(v)))
+}
+
+pub fn handle(e: Event) {
+    match e {
+        Event::Toggle => {
+            with(|a| a.choose_format(None));
+        }
+        Event::Open(tab) => {
+            with(|a| a.open(tab));
+        }
+        Event::Snooze => {
+            with(App::snooze);
+        }
+        Event::Interval(secs) => {
+            with(|a| a.option("refresh", secs as i32));
+        }
+        Event::Menu(open) => {
+            with(|a| {
+                a.menu_open = open;
+                a.update_tray();
+            });
+        }
+        Event::Quit => {
+            with(|a| {
+                if !a.config.limits.keep_on_exit {
+                    clear_limits(&mut a.applied.lock().unwrap());
+                }
+                if let Some(t) = a.tray.take() {
+                    t.shutdown().wait();
+                }
+            });
+            let _ = slint::quit_event_loop();
+        }
+    }
+}
+
+/// Sent by the GNOME helper extension.
+pub fn left_click() {
+    if let Some(e) = with(|a| tray::event_of(a.config.panel.click)).flatten() {
+        handle(e);
+    }
+}
+
+pub fn test_warning() {
+    with(|a| {
+        let i = a.config.metrics.0.iter().position(|m| m.kind == Kind::Memory).unwrap_or(0);
+        a.apps = a.app_sampler.read(&a.config.general.app_names);
+        a.warn(i, Level::Warn);
+    });
+}
+
+pub fn status() -> String {
+    with(|a| a.label()).unwrap_or_default()
+}
+
+pub fn clear_limits(applied: &mut Applied) {
+    for e in limits::sync(applied, BTreeMap::new(), &units::user_units()) {
+        eprintln!("resguard: {e}");
+    }
+}
+
+pub fn start(open: Option<i32>) -> Result<(), String> {
+    let path = Config::path();
+    let (config, problem) = match Config::load(&path) {
+        Ok(c) => (c, None),
+        // Never overwrite a file with a typing mistake: run with defaults and tell the user.
+        Err(e) => (Config::default(), Some(e)),
+    };
+    let (worker, jobs) = channel::<Job>();
+    std::thread::spawn(move || jobs.into_iter().for_each(|j| j()));
+    let mut app = App {
+        changed_at: modified(&path),
+        path,
+        sampler: Sampler::new(),
+        app_sampler: AppSampler::default(),
+        apps: vec![],
+        readings: vec![],
+        process_sampler: ProcessSampler::default(),
+        processes: vec![],
+        process_filter: String::new(),
+        by_cpu: false,
+        ending: HashMap::new(),
+        menu_open: false,
+        history: vec![],
+        alerts: vec![],
+        quiet_until: None,
+        tray: None,
+        tray_shown: None,
+        window: None,
+        tip: None,
+        tick: Timer::default(),
+        tip_timer: Timer::default(),
+        message_timer: Timer::default(),
+        worker,
+        applied: Arc::new(Mutex::new(Applied::load())),
+        limits_at: None,
+        system_now: vec![],
+        system_new: BTreeMap::new(),
+        clean: vec![],
+        config,
+    };
+    i18n::select(&app.config.general.language);
+    app.measure();
+    let first = app.tray_state();
+    app.tray = Some(tray::start(first.clone())?);
+    app.tray_shown = Some(first);
+    app.restart_tick();
+    if let Some(e) = problem {
+        app.open(5);
+        app.say(&trf("Settings file has a mistake, defaults are used: {}", &[first_line(&e)]), true);
+    } else if let Some(tab) = open {
+        app.open(tab);
+    }
+    APP.with(|a| *a.borrow_mut() = Some(app));
+    Ok(())
+}
+
+fn first_line(s: &str) -> &str {
+    s.lines().next().unwrap_or("")
+}
+
+fn modified(p: &PathBuf) -> Option<SystemTime> {
+    std::fs::metadata(p).ok()?.modified().ok()
+}
+
+impl App {
+    fn label(&self) -> String {
+        sample::panel_label(&self.config, &self.readings, icons::in_use(&self.config.panel))
+    }
+
+    fn machine(&self) -> Machine {
+        MACHINE.get()
+    }
+
+    fn restart_tick(&self) {
+        let g = &self.config.general;
+        let secs = if self.window.is_some() { g.window_refresh_secs } else { g.refresh_secs };
+        let every = Duration::from_secs_f64(secs);
+        self.tick.start(TimerMode::Repeated, every, || {
+            with(App::on_tick);
+        });
+    }
+
+    fn on_tick(&mut self) {
+        self.reload_if_changed();
+        self.ending.retain(|id, _| processes::is_running(*id));
+        self.measure();
+        self.update_tray();
+        self.check_alerts();
+        let due = self
+            .limits_at
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(self.config.limits.reapply_secs));
+        if due {
+            self.sync_limits();
+        }
+        self.show_live();
+    }
+
+    fn reload_if_changed(&mut self) {
+        let now = modified(&self.path);
+        if now == self.changed_at {
+            return;
+        }
+        self.changed_at = now;
+        match std::fs::read_to_string(&self.path).map_err(|e| e.to_string()).and_then(|t| Config::parse(&t)) {
+            Ok(c) if c != self.config => {
+                self.config = c;
+                self.after_change();
+                self.say(&tr("Settings file loaded."), false);
+            }
+            Ok(_) => {}
+            Err(e) => self.say(&trf("Settings file not used: {}", &[first_line(&e)]), true),
+        }
+    }
+
+    fn measure(&mut self) {
+        let metrics = &self.config.metrics.0;
+        self.readings = self.sampler.read(metrics);
+        MACHINE.set(Machine { cores: self.sampler.cores, memory: self.sampler.mem_total, swap: self.sampler.swap_total });
+        self.history.resize_with(metrics.len(), VecDeque::new);
+        for (h, r) in self.history.iter_mut().zip(&self.readings) {
+            h.push_back(r.percent as f32);
+            while h.len() > self.config.general.history_points {
+                h.pop_front();
+            }
+        }
+        // Looking at every app costs the most, so only when somebody needs the answer. Processor
+        // use needs two looks, that is why a coming processor warning starts early.
+        let warning = metrics.iter().zip(&self.alerts).any(|(m, a)| m.kind == Kind::Cpu && m.alert && a.is_pending());
+        if warning || self.tab() == Some(0) {
+            self.apps = self.app_sampler.read(&self.config.general.app_names);
+        }
+        if self.tab() == Some(6) {
+            self.read_processes();
+        }
+    }
+
+    /// Page that is open now.
+    fn tab(&self) -> Option<i32> {
+        self.window.as_ref().map(Dashboard::get_tab)
+    }
+
+    // ---- taskbar ----
+
+    fn tray_state(&self) -> Tray {
+        let c = &self.config;
+        let pairs = || c.metrics.0.iter().zip(&self.readings);
+        let quiet = self.is_quiet();
+        let first = c.metrics.0.iter().find(|m| m.in_panel).filter(|_| icons::in_use(&c.panel));
+        let picture = first.and_then(Glyph::of);
+        Tray {
+            label: self.label(),
+            // Steps of 5: a new picture for every percent is work for GNOME that nobody can see.
+            bars: if picture.is_some() {
+                vec![]
+            } else {
+                pairs()
+                    .filter(|(m, _)| m.in_panel)
+                    .map(|(m, r)| ((r.percent / 5.0).round() * 5.0, level(r.percent, m)))
+                    .collect()
+            },
+            picture,
+            lines: match &self.tray_shown {
+                // Nobody sees the menu now: keep the old numbers instead of sending new ones.
+                Some(old) if !self.menu_open && old.lines.len() == c.metrics.0.len() && old.vietnamese == i18n::active() => {
+                    old.lines.clone()
+                }
+                _ => pairs()
+                    .map(|(m, r)| {
+                        format!("{}:  {}  ({})", tr(&m.name), sample::percent_text(r), sample::value_text(m.kind, r))
+                    })
+                    .collect(),
+            },
+            toggle_text: match c.panel.format {
+                Format::Percent => tr("Show used / maximum"),
+                Format::Value => tr("Show percentage"),
+            },
+            snooze_text: if quiet {
+                tr("Turn warnings on again")
+            } else {
+                trf("Pause warnings for {} minutes", &[&c.alerts.snooze_minutes.to_string()])
+            },
+            interval: c.general.refresh_secs,
+            intervals: c.general.interval_choices.clone(),
+            vietnamese: i18n::active(),
+            double_click: c.panel.double_click,
+            middle_click: c.panel.middle_click,
+            scroll: c.panel.scroll,
+        }
+    }
+
+    fn update_tray(&mut self) {
+        let new = self.tray_state();
+        if self.tray_shown.as_ref() == Some(&new) {
+            return;
+        }
+        if let Some(t) = &self.tray {
+            let n = new.clone();
+            t.update(move |t| *t = n);
+        }
+        self.tray_shown = Some(new);
+    }
+
+    fn choose_format(&mut self, f: Option<Format>) {
+        self.config.panel.format = f.unwrap_or(match self.config.panel.format {
+            Format::Percent => Format::Value,
+            Format::Value => Format::Percent,
+        });
+        self.save();
+        self.update_tray();
+        self.show_live();
+    }
+
+    // ---- warnings ----
+
+    fn is_quiet(&self) -> bool {
+        self.quiet_until.is_some_and(|t| Instant::now() < t)
+    }
+
+    fn snooze(&mut self) {
+        self.quiet_until = if self.is_quiet() {
+            None
+        } else {
+            Some(Instant::now() + Duration::from_secs(self.config.alerts.snooze_minutes * 60))
+        };
+        self.hide_tip();
+        self.update_tray();
+    }
+
+    fn check_alerts(&mut self) {
+        self.alerts.resize_with(self.config.metrics.0.len(), State::default);
+        if !self.config.alerts.enabled || self.is_quiet() {
+            return;
+        }
+        let now = Instant::now();
+        let mut worst: Option<(usize, Level)> = None;
+        for (i, m) in self.config.metrics.0.iter().enumerate().filter(|(_, m)| m.alert) {
+            if let Some(l) = self.alerts[i].step(now, self.readings[i].percent, m, &self.config.alerts)
+                && worst.is_none_or(|(_, w)| l > w) {
+                    worst = Some((i, l));
+                }
+        }
+        if let Some((i, l)) = worst {
+            self.warn(i, l);
+        }
+    }
+
+    fn warn(&mut self, i: usize, l: Level) {
+        if self.config.metrics.0.get(i).is_some_and(|m| !matches!(m.kind, Kind::Disk | Kind::Io)) {
+            self.apps = self.app_sampler.read(&self.config.general.app_names);
+        }
+        let (Some(m), Some(r)) = (self.config.metrics.0.get(i), self.readings.get(i)) else { return };
+        let heading = heading(m, l);
+        let detail = match m.kind {
+            Kind::Io => trf("Programs waited for the disk {} of the time.", &[&sample::percent_text(r)]),
+            Kind::Disk => trf("{} used on {}", &[&sample::value_text(m.kind, r), &m.path]),
+            _ => trf("{} used", &[&sample::value_text(m.kind, r)]),
+        };
+        let apps = self.heaviest(m.kind);
+        // Memory and processor: the page where the cause can be ended.
+        let page = match m.kind {
+            Kind::Disk => 4,
+            Kind::Io => 0,
+            _ => 6,
+        };
+        let (percent, a) = (r.percent as f32, self.config.alerts.clone());
+        if a.notification {
+            let (h, d) = (heading.clone(), format!("{detail}\n{apps}"));
+            let urgency = if l == Level::Critical { "critical" } else { "normal" };
+            self.job(move || {
+                if let Err(e) = units::run("notify-send", &["-a", "Resguard", "-u", urgency, "--", &h, d.trim()]) {
+                    eprintln!("resguard: {e}");
+                }
+            });
+        }
+        if a.tooltip
+            && let Err(e) = self.show_tip(&heading, &detail, &apps, l, percent, page) {
+                eprintln!("resguard: warning window: {e}");
+            }
+    }
+
+    fn heaviest(&self, kind: Kind) -> String {
+        let mut v = self.apps.clone();
+        let list = |v: &[RunningApp], f: &dyn Fn(&RunningApp) -> String| {
+            v.iter().take(3).map(|a| format!("{}  {}", shown_name(a), f(a))).collect::<Vec<_>>().join("\n")
+        };
+        match kind {
+            Kind::Cpu => {
+                v.sort_by(|a, b| b.cores.total_cmp(&a.cores));
+                list(&v, &|a| trf("{} cores", &[&format!("{:.1}", a.cores)]))
+            }
+            Kind::Memory | Kind::Swap => list(&v, &|a| sample::size(a.memory as f64)),
+            Kind::Disk | Kind::Io => String::new(),
+        }
+    }
+
+    fn show_tip(&mut self, heading: &str, detail: &str, apps: &str, l: Level, percent: f32, page: i32) -> Result<(), String> {
+        self.hide_tip();
+        NEXT_IS_TIP.set(true);
+        let tip = Tip::new();
+        if let Ok(t) = &tip {
+            t.window(); // creates the native window settings now, while the flag is set
+        }
+        NEXT_IS_TIP.set(false);
+        let tip = tip.map_err(|e| e.to_string())?;
+        i18n::select(&self.config.general.language);
+        tip.set_dark(self.config.general.theme != "light");
+        tip.set_font(self.font());
+        tip.set_open_text(match page { 4 => tr("Free space"), 6 => tr("See processes"), _ => tr("See details") }.into());
+        tip.set_heading(heading.into());
+        tip.set_detail(detail.into());
+        tip.set_apps(apps.into());
+        tip.set_level(l as i32);
+        tip.set_percent(percent);
+        tip.set_pause_text(trf("Pause {} min", &[&self.config.alerts.snooze_minutes.to_string()]).into());
+        // Later, because the window must not be dropped inside its own callback.
+        tip.on_dismiss(|| post(App::hide_tip));
+        tip.on_pause(|| {
+            post(|a| {
+                if !a.is_quiet() {
+                    a.snooze();
+                }
+            })
+        });
+        tip.on_open(move || {
+            post(move |a| {
+                a.hide_tip();
+                a.open(page);
+            })
+        });
+        tip.show().map_err(|e| e.to_string())?;
+        self.tip = Some(tip);
+        self.place_tip();
+        // The final height is known after the first layout.
+        Timer::single_shot(Duration::from_millis(60), || {
+            with(|a| a.place_tip());
+        });
+        let visible = Duration::from_secs(self.config.alerts.visible_secs);
+        self.tip_timer.start(TimerMode::SingleShot, visible, || {
+            with(App::hide_tip);
+        });
+        Ok(())
+    }
+
+    fn place_tip(&self) {
+        let Some(tip) = &self.tip else { return };
+        let a = &self.config.alerts;
+        let size = tip.window().size();
+        let screen = tip
+            .window()
+            .with_winit_window(|w| w.primary_monitor().or_else(|| w.available_monitors().next()))
+            .flatten();
+        let Some(screen) = screen else { return };
+        let (pos, area) = (screen.position(), screen.size());
+        let x = if a.corner.ends_with("left") {
+            pos.x + a.margin_x
+        } else {
+            pos.x + area.width as i32 - size.width as i32 - a.margin_x
+        };
+        let y = if a.corner.starts_with("bottom") {
+            pos.y + area.height as i32 - size.height as i32 - a.margin_y
+        } else {
+            pos.y + a.margin_y
+        };
+        tip.window().set_position(slint::PhysicalPosition::new(x, y));
+    }
+
+    fn hide_tip(&mut self) {
+        self.tip_timer.stop();
+        if let Some(t) = self.tip.take() {
+            let _ = t.hide();
+        }
+    }
+
+    // ---- limits ----
+
+    fn job(&self, f: impl FnOnce() + Send + 'static) {
+        let _ = self.worker.send(Box::new(f));
+    }
+
+    fn sync_limits(&mut self) {
+        self.limits_at = Some(Instant::now());
+        let (l, m, applied) = (self.config.limits.clone(), self.machine(), self.applied.clone());
+        self.job(move || {
+            let mut applied = applied.lock().unwrap();
+            if applied.0.is_empty() && l.rules.iter().all(|r| !r.enabled) {
+                return;
+            }
+            let running = units::user_units();
+            let want = limits::plan(&l, &m, &running);
+            if let Some(e) = limits::sync(&mut applied, want, &running).into_iter().next() {
+                post(move |a| a.say(&trf("Limit not set: {}", &[&e]), true));
+            }
+        });
+    }
+
+    fn rule_now(&self) -> Vec<SharedString> {
+        let running = units::user_units();
+        let m = self.machine();
+        self.config
+            .limits
+            .rules
+            .iter()
+            .map(|r| {
+                let found: Vec<u64> = running.iter().filter(|u| units::matches(r, &u.name)).map(|u| units::memory(&u.dir)).collect();
+                if found.is_empty() {
+                    return if r.enabled { tr("On. Not running now; the limit starts with the app.").into() } else { tr("Not running now.").into() };
+                }
+                let total = sample::size(found.iter().sum::<u64>() as f64);
+                let most = *found.iter().max().unwrap_or(&0) as f64 / m.memory.max(1) as f64 * 100.0;
+                let mut t = trf("Using {} of memory now.", &[&total]);
+                if r.enabled && r.memory_hard < 100 && most >= r.memory_hard as f64 * 0.95 {
+                    t += &tr(" This is over \"never above\": that limit waits until usage drops, so nothing is closed now.");
+                } else if r.enabled && r.memory_soft < 100 && most >= r.memory_soft as f64 {
+                    t += &tr(" This is over \"slow down at\": the app is slowed down.");
+                } else if r.enabled && found.len() > 1 {
+                    t += &trf(" The limit counts for each of the {} running parts.", &[&found.len().to_string()]);
+                }
+                t.into()
+            })
+            .collect()
+    }
+
+    fn rule_set(&mut self, i: usize, field: &str, v: f32) -> f32 {
+        let Some(r) = self.config.limits.rules.get_mut(i) else { return v };
+        let v = v.max(0.0) as u32;
+        match field {
+            "cpu" => r.cpu = v,
+            // The two memory limits push each other, so the hard one is never lower.
+            "soft" => {
+                r.memory_soft = v;
+                r.memory_hard = r.memory_hard.max(v);
+            }
+            "hard" => {
+                r.memory_hard = v;
+                r.memory_soft = r.memory_soft.min(v);
+            }
+            "swap" => r.swap = v,
+            _ => r.priority = v,
+        }
+        r.fix();
+        let got = match field {
+            "cpu" => r.cpu,
+            "soft" => r.memory_soft,
+            "hard" => r.memory_hard,
+            "swap" => r.swap,
+            _ => r.priority,
+        };
+        self.save();
+        self.sync_limits();
+        post(App::show_rules);
+        got as f32
+    }
+
+    // ---- window ----
+
+    fn say(&mut self, text: &str, bad: bool) {
+        if bad {
+            eprintln!("resguard: {text}");
+        }
+        if let Some(w) = &self.window {
+            w.set_message(text.into());
+            w.set_message_bad(bad);
+            self.message_timer.start(TimerMode::SingleShot, Duration::from_secs(if bad { 12 } else { 5 }), || {
+                with(|a| {
+                    if let Some(w) = &a.window {
+                        w.set_message("".into());
+                    }
+                });
+            });
+        }
+    }
+
+    fn save(&mut self) {
+        self.config.fix();
+        if let Err(e) = self.config.save(&self.path) {
+            self.say(&trf("Settings not saved: {}", &[&e]), true);
+        }
+        self.changed_at = modified(&self.path);
+    }
+
+    /// After a new config was loaded.
+    fn after_change(&mut self) {
+        i18n::select(&self.config.general.language);
+        self.history.clear();
+        self.alerts.clear();
+        self.clean.clear();
+        self.restart_tick();
+        self.measure();
+        self.update_tray();
+        self.sync_limits();
+        self.show_all();
+    }
+
+    fn open(&mut self, tab: i32) {
+        if self.window.is_none() {
+            let w = match Dashboard::new() {
+                Ok(w) => w,
+                Err(e) => return eprintln!("resguard: window: {e}"),
+            };
+            let g = &self.config.general;
+            w.window().set_size(slint::LogicalSize::new(g.window_width, g.window_height));
+            w.window().on_close_requested(|| {
+                post(App::window_closed);
+                slint::CloseRequestResponse::HideWindow
+            });
+            connect(&w);
+            self.window = Some(w);
+            i18n::select(&self.config.general.language);
+            self.restart_tick();
+            self.load_system();
+            self.show_all();
+        }
+        if let Some(w) = &self.window {
+            w.set_tab(tab);
+            if let Err(e) = w.show() {
+                eprintln!("resguard: window: {e}");
+            }
+            w.window().with_winit_window(|w| w.focus_window());
+        }
+        self.tab_opened(tab);
+    }
+
+    fn window_closed(&mut self) {
+        self.window = None;
+        self.apps = vec![];
+        self.processes = vec![];
+        self.process_sampler = ProcessSampler::default();
+        self.process_filter.clear();
+        self.restart_tick();
+        // SAFETY: only returns unused heap memory to the system.
+        unsafe { libc::malloc_trim(0) };
+    }
+
+    /// The Ubuntu font has no complete set of Vietnamese letters.
+    fn font(&self) -> SharedString {
+        match self.config.general.font.as_str() {
+            "" if i18n::active() => "Noto Sans",
+            "" => "Ubuntu Sans",
+            f => f,
+        }
+        .into()
+    }
+
+    fn tab_opened(&mut self, tab: i32) {
+        match tab {
+            0 => self.apps = self.app_sampler.read(&self.config.general.app_names),
+            6 => self.read_processes(),
+            3 => {
+                self.load_system();
+                self.show_system();
+            }
+            4 => self.measure_cleanup(),
+            _ => {}
+        }
+        self.show_live();
+    }
+
+    /// Values that change all the time.
+    fn show_live(&self) {
+        let Some(w) = &self.window else { return };
+        let c = &self.config;
+        w.set_as_value(c.panel.format == Format::Value);
+        let mut worst = (Level::Ok, tr("Everything is fine. There is enough room for more apps."));
+        let mut views = vec![];
+        for ((m, r), h) in c.metrics.0.iter().zip(&self.readings).zip(&self.history) {
+            let l = level(r.percent, m);
+            if l > worst.0 {
+                worst = (l, format!("{}: {}.", heading(m, l), sample::value_text(m.kind, r)));
+            }
+            let blank = c.general.history_points.saturating_sub(h.len());
+            views.push(MetricView {
+                name: tr(&m.name).into(),
+                label: tr(&m.label).into(),
+                percent: r.percent as f32,
+                percent_text: sample::percent_text(r).into(),
+                value_text: sample::value_text(m.kind, r).into(),
+                level: l as i32,
+                level_text: match l { Level::Ok => tr("OK"), Level::Warn => tr("High"), Level::Critical => tr("Critical") }.into(),
+                warn: m.warn as f32,
+                critical: m.critical as f32,
+                in_panel: m.in_panel,
+                alert: m.alert,
+                history: model(std::iter::repeat_n(0.0, blank).chain(h.iter().copied()).collect()),
+            });
+        }
+        update_model(&w.get_metrics(), views, |m| w.set_metrics(m));
+        w.set_summary(worst.1.into());
+        w.set_summary_level(worst.0 as i32);
+        let most = self.apps.first().map(|a| a.memory).unwrap_or(1).max(1) as f32;
+        let apps = self
+            .apps
+            .iter()
+            .take(c.general.top_apps)
+            .map(|a| AppView {
+                name: shown_name(a).into(),
+                memory: sample::size(a.memory as f64).into(),
+                cpu: format!("{:.0}%", a.cores / self.sampler.cores * 100.0).into(),
+                share: a.memory as f32 / most * 100.0,
+                closable: closable(a),
+            })
+            .collect();
+        update_model(&w.get_apps(), apps, |m| w.set_apps(m));
+        match w.get_tab() {
+            1 => w.set_rule_now(model(self.rule_now())),
+            6 => self.show_processes(w),
+            _ => {}
+        }
+    }
+
+    // ---- processes ----
+
+    fn read_processes(&mut self) {
+        self.processes = self.process_sampler.read(&self.config.processes, self.sampler.mem_total);
+        // When something runs out, always name the ones that would help the most.
+        let high = |kinds: &[Kind]| {
+            let mut all = self.config.metrics.0.iter().zip(&self.readings);
+            all.any(|(m, r)| kinds.contains(&m.kind) && level(r.percent, m) > Level::Ok)
+        };
+        let (memory, cpu) = (high(&[Kind::Memory, Kind::Swap]), high(&[Kind::Cpu]));
+        let top = self.config.processes.suggest_top;
+        if memory {
+            processes::suggest_top(&mut self.processes, top, Reason::Memory, |p| p.memory as f64);
+        }
+        if cpu {
+            processes::suggest_top(&mut self.processes, top, Reason::BusyNow, |p| p.cores);
+        }
+    }
+
+    fn show_processes(&self, w: &Dashboard) {
+        let rows = self.config.processes.rows;
+        let mut list: Vec<&Process> = self.processes.iter().collect();
+        list.sort_by(|a, b| {
+            if self.by_cpu { b.cores.total_cmp(&a.cores).then(b.memory.cmp(&a.memory)) } else { b.memory.cmp(&a.memory) }
+        });
+        // A process that was asked to end stays on top until it is gone.
+        let suggested = list
+            .iter()
+            .filter(|p| p.reason.is_some() || self.ending.contains_key(&p.id))
+            .take(rows)
+            .map(|p| self.process_view(p))
+            .collect();
+        let find = self.process_filter.to_lowercase();
+        let all = list
+            .iter()
+            .filter(|p| find.is_empty() || processes::full_name(p).to_lowercase().contains(&find) || p.id.pid.to_string() == find)
+            .take(rows)
+            .map(|p| self.process_view(p))
+            .collect();
+        update_model(&w.get_suggested(), suggested, |m| w.set_suggested(m));
+        update_model(&w.get_processes(), all, |m| w.set_processes(m));
+        w.set_process_sort(self.by_cpu as i32);
+    }
+
+    fn process_view(&self, p: &Process) -> ProcessView {
+        let app = processes::part_of(p.id.pid, &self.config.general.app_names).unwrap_or_default();
+        let force_after = Duration::from_secs(self.config.processes.force_after_secs);
+        ProcessView {
+            pid: p.id.pid,
+            name: processes::full_name(p).into(),
+            detail: trf("{}, running for {}, PID {}", &[&tr(&app), &duration(p.age_secs), &p.id.pid.to_string()]).into(),
+            memory: sample::size(p.memory as f64).into(),
+            cpu: format!("{:.0}%", p.cores / self.sampler.cores * 100.0).into(),
+            reason: match p.reason {
+                Some(Reason::Memory) => tr("Uses a lot of memory"),
+                Some(Reason::Busy) => tr("Has kept the processor busy for a long time"),
+                Some(Reason::BusyNow) => tr("Uses the processor the most now"),
+                Some(Reason::Leftover) => tr("Still running although its terminal command has ended"),
+                None => String::new(),
+            }
+            .into(),
+            state: match self.ending.get(&p.id) {
+                Some(t) if t.elapsed() >= force_after => 2,
+                Some(_) => 1,
+                None => 0,
+            },
+            protected: p.protected,
+        }
+    }
+
+    fn end_process(&mut self, pid: i32, force: bool) {
+        let Some(p) = self.processes.iter().find(|p| p.id.pid == pid && !p.protected) else { return };
+        let (id, name) = (p.id, processes::full_name(p));
+        match processes::end(id, force) {
+            Ok(()) => {
+                self.ending.insert(id, Instant::now());
+                Timer::single_shot(Duration::from_millis(500), move || {
+                    with(|a| a.check_ended(id, &name));
+                });
+                let wait = Duration::from_secs(self.config.processes.force_after_secs) + Duration::from_millis(100);
+                Timer::single_shot(wait, || {
+                    with(|a| a.show_live());
+                });
+            }
+            Err(e) => self.say(&trf("{} was not ended: {}", &[&name, &e]), true),
+        }
+        self.show_live();
+    }
+
+    fn check_ended(&mut self, id: Id, name: &str) {
+        if !processes::is_running(id) {
+            self.processes.retain(|p| p.id != id);
+            self.say(&trf("{} has ended.", &[name]), false);
+        }
+        self.ending.retain(|id, _| processes::is_running(*id));
+        self.show_live();
+    }
+
+    fn show_rules(&mut self) {
+        let Some(w) = &self.window else { return };
+        let rules = self
+            .config
+            .limits
+            .rules
+            .iter()
+            .map(|r| RuleView {
+                name: tr(&r.name).into(),
+                help: tr(&r.help).into(),
+                enabled: r.enabled,
+                cpu: r.cpu as f32,
+                soft: r.memory_soft as f32,
+                hard: r.memory_hard as f32,
+                swap: r.swap as f32,
+                priority: r.priority as f32,
+            })
+            .collect();
+        update_model(&w.get_rules(), rules, |m| w.set_rules(m));
+    }
+
+    fn show_all(&mut self) {
+        self.show_rules();
+        self.show_system();
+        self.show_cleanup();
+        let Some(w) = &self.window else { return };
+        let (c, a) = (&self.config, &self.config.alerts);
+        w.set_dark(c.general.theme != "light");
+        w.set_presets(model(c.limits.presets.iter().map(|p| tr(&p.name).into()).collect()));
+        w.set_refresh_secs(c.general.refresh_secs.round().max(1.0) as i32);
+        w.set_window_refresh_secs(c.general.window_refresh_secs.round().max(1.0) as i32);
+        w.set_language(match c.general.language.as_str() { "en" => 1, "vi" => 2, _ => 0 });
+        w.set_font(self.font());
+        w.set_hold(a.hold_secs as i32);
+        w.set_repeat(a.repeat_minutes as i32);
+        w.set_visible_secs(a.visible_secs as i32);
+        w.set_snooze(a.snooze_minutes as i32);
+        w.set_corner(CORNERS.iter().position(|x| *x == a.corner).unwrap_or(0) as i32);
+        w.set_login_needed(!icons::font_ready());
+        w.set_labels((c.panel.labels == Labels::Text) as i32);
+        w.set_click(if c.panel.click == Gesture::Open { 1 } else { 0 });
+        w.set_alerts_on(a.enabled);
+        w.set_tooltip_on(a.tooltip);
+        w.set_notification_on(a.notification);
+        w.set_keep_limits(c.limits.keep_on_exit);
+        w.set_autostart(units::run("systemctl", &["--user", "is-enabled", SERVICE]).is_ok());
+        w.set_config_path(self.path.display().to_string().into());
+        self.show_live();
+    }
+
+    fn option(&mut self, name: &str, v: i32) {
+        let on = v != 0;
+        let n = v.max(0) as u64;
+        let c = &mut self.config;
+        match name {
+            "alerts" => c.alerts.enabled = on,
+            "tooltip" => c.alerts.tooltip = on,
+            "notification" => c.alerts.notification = on,
+            "hold" => c.alerts.hold_secs = n,
+            "repeat" => c.alerts.repeat_minutes = n,
+            "visible" => c.alerts.visible_secs = n,
+            "snooze" => c.alerts.snooze_minutes = n,
+            "corner" => c.alerts.corner = CORNERS[(v as usize).min(3)].into(),
+            "click" => c.panel.click = if on { Gesture::Open } else { Gesture::Toggle },
+            "labels" => c.panel.labels = if on { Labels::Text } else { Labels::Icons },
+            "theme" => c.general.theme = if on { "light" } else { "dark" }.into(),
+            "refresh" => c.general.refresh_secs = v as f64,
+            "window-refresh" => c.general.window_refresh_secs = v as f64,
+            "language" => {
+                c.general.language = ["auto", "en", "vi"][(v as usize).min(2)].into();
+                i18n::select(&c.general.language);
+            }
+            "keep-limits" => c.limits.keep_on_exit = on,
+            "autostart" => {
+                let verb = if on { "enable" } else { "disable" };
+                if let Err(e) = units::run("systemctl", &["--user", verb, SERVICE]) {
+                    self.say(&trf("Start at login not changed: {}", &[first_line(&e)]), true);
+                }
+            }
+            _ => return,
+        }
+        self.save();
+        self.restart_tick();
+        self.update_tray();
+        self.show_all();
+        if name == "labels" && !on && !icons::font_ready() {
+            self.say(&tr("Saved. Log out of Ubuntu and in again to see the symbols."), false);
+        }
+    }
+
+    // ---- Ubuntu settings ----
+
+    fn load_system(&mut self) {
+        self.system_now = self.config.system.settings.iter().map(system::current).collect();
+    }
+
+    fn system_script(&self) -> Result<String, String> {
+        system::script(&self.config.system.settings, &self.system_new)
+    }
+
+    fn show_system(&mut self) {
+        let Some(w) = &self.window else { return };
+        let views = self
+            .config
+            .system
+            .settings
+            .iter()
+            .zip(&self.system_now)
+            .map(|(s, now)| SettingView {
+                name: tr(&s.name).into(),
+                help: tr(&s.help).into(),
+                unit: s.unit.as_str().into(),
+                current: match now {
+                    Some(v) => format!("{v} {}", s.unit).trim().into(),
+                    None => tr("Ubuntu decides").into(),
+                },
+                value: *self.system_new.get(&system::id(s)).or(now.as_ref()).unwrap_or(&s.recommended) as i32,
+                recommended: s.recommended as i32,
+                minimum: s.min as i32,
+                maximum: s.max as i32,
+            })
+            .collect();
+        update_model(&w.get_settings(), views, |m| w.set_settings(m));
+        w.set_system_preview(self.system_script().unwrap_or_default().into());
+        w.set_system_installed(system::installed());
+    }
+
+    fn system_value(&mut self, i: usize, v: i64) {
+        let Some(s) = self.config.system.settings.get(i) else { return };
+        if self.system_now.get(i).copied().flatten() == Some(v) {
+            self.system_new.remove(&system::id(s));
+        } else {
+            self.system_new.insert(system::id(s), v);
+        }
+        post(App::show_system);
+    }
+
+    fn system_run(&mut self, undo: bool) {
+        let script = if undo {
+            system::undo_script(&system::load_previous())
+        } else {
+            match self.system_script() {
+                Ok(s) => {
+                    system::remember_previous(&self.config.system.settings);
+                    s
+                }
+                Err(e) => return self.say(&e, true),
+            }
+        };
+        if let Some(w) = &self.window {
+            w.set_system_busy(true);
+        }
+        // Own thread: the password question may stay open for a long time.
+        std::thread::spawn(move || {
+            let result = system::run_as_admin(&script);
+            post(move |a| {
+                if let Some(w) = &a.window {
+                    w.set_system_busy(false);
+                }
+                match result {
+                    Ok(()) => {
+                        if undo {
+                            system::forget_previous();
+                        }
+                        a.system_new.clear();
+                        a.load_system();
+                        a.say(&if undo { tr("Ubuntu settings restored.") } else { tr("Ubuntu settings changed.") }, false);
+                    }
+                    Err(e) => a.say(first_line(&e), true),
+                }
+                a.show_system();
+            });
+        });
+    }
+
+    // ---- clean up ----
+
+    fn measure_cleanup(&mut self) {
+        let actions = self.config.cleanup.actions.clone();
+        self.clean.resize(actions.len(), (String::new(), String::new(), false));
+        for (c, a) in self.clean.iter_mut().zip(&actions) {
+            if c.0.is_empty() && !a.paths.is_empty() {
+                c.0 = "…".into();
+            }
+        }
+        self.show_cleanup();
+        std::thread::spawn(move || {
+            for (i, a) in actions.iter().enumerate() {
+                let size = folder_size(&a.paths);
+                post(move |app| {
+                    if let Some(c) = app.clean.get_mut(i) {
+                        c.0 = size;
+                    }
+                    app.show_cleanup();
+                });
+            }
+        });
+    }
+
+    fn show_cleanup(&mut self) {
+        self.clean.resize(self.config.cleanup.actions.len(), (String::new(), String::new(), false));
+        let Some(w) = &self.window else { return };
+        let views = self
+            .config
+            .cleanup
+            .actions
+            .iter()
+            .zip(&self.clean)
+            .map(|(a, (size, state, busy))| CleanView {
+                name: tr(&a.name).into(),
+                help: tr(&a.help).into(),
+                size: size.as_str().into(),
+                state: state.as_str().into(),
+                busy: *busy,
+            })
+            .collect();
+        update_model(&w.get_cleanup(), views, |m| w.set_cleanup(m));
+    }
+
+    fn clean(&mut self, i: usize) {
+        let Some(a) = self.config.cleanup.actions.get(i).cloned() else { return };
+        self.clean[i].1.clear();
+        self.clean[i].2 = true;
+        self.show_cleanup();
+        std::thread::spawn(move || {
+            let result = units::run("sh", &["-c", &a.command]);
+            let size = folder_size(&a.paths);
+            post(move |app| {
+                if let Some(c) = app.clean.get_mut(i) {
+                    let state = match result {
+                        Ok(_) => tr("Done."),
+                        Err(e) => trf("Did not work: {}", &[first_line(&e)]),
+                    };
+                    *c = (size, state, false);
+                }
+                app.show_cleanup();
+            });
+        });
+    }
+
+    fn close_app(&mut self, name: &str) {
+        let Some(app) = self.apps.iter().find(|a| closable(a) && shown_name(a) == name).cloned() else { return };
+        let label = shown_name(&app);
+        self.say(&trf("Closing {}…", &[&label]), false);
+        self.job(move || {
+            let mut args = vec!["--user", "stop", "--"];
+            args.extend(app.units.iter().map(String::as_str));
+            let result = units::run("systemctl", &args);
+            post(move |a| match result {
+                Ok(_) => a.say(&trf("{} is closed.", &[&label]), false),
+                Err(e) => a.say(&format!("{label}: {}", first_line(&e)), true),
+            });
+        });
+    }
+}
+
+/// Text next to a slider on the Limits page.
+fn rule_text(field: &str, v: f32) -> String {
+    let m = MACHINE.get();
+    let part = |total: f64| total * v as f64 / 100.0;
+    match field {
+        "priority" => {
+            let word = if v > 100.0 { tr("Higher") } else if v < 100.0 { tr("Lower") } else { tr("Normal") };
+            format!("{word} ({v:.0})")
+        }
+        _ if v >= 100.0 => tr("No limit"),
+        "cpu" => format!("{v:.0}%  ({})", trf("{} cores", &[&format!("{:.1}", part(m.cores))])),
+        "swap" => format!("{v:.0}%  ({})", sample::size(part(m.swap as f64))),
+        _ => format!("{v:.0}%  ({})", sample::size(part(m.memory as f64))),
+    }
+}
+
+fn shown_name(a: &RunningApp) -> String {
+    match a.units.len() {
+        _ if !a.user => trf("{} (system)", &[&a.name]),
+        n if n > 1 && a.name.starts_with("Terminal") => trf("{} ({} tabs)", &[&a.name, &n.to_string()]),
+        _ => a.name.clone(),
+    }
+}
+
+fn duration(secs: f64) -> String {
+    let m = (secs / 60.0) as u64;
+    match m {
+        0 => tr("less than a minute"),
+        1..60 => trf("{} min", &[&m.to_string()]),
+        60..1440 => trf("{} h {} min", &[&(m / 60).to_string(), &(m % 60).to_string()]),
+        _ => trf("{} d {} h", &[&(m / 1440).to_string(), &(m / 60 % 24).to_string()]),
+    }
+}
+
+/// Only apps started by the user; closing a desktop service would end the session.
+fn closable(a: &RunningApp) -> bool {
+    a.user && a.units.iter().all(|u| u.ends_with(".scope") && u != "init.scope")
+}
+
+fn heading(m: &Metric, l: Level) -> String {
+    let critical = l == Level::Critical;
+    match m.kind {
+        Kind::Cpu if critical => trf("{} is at its limit", &[&tr(&m.name)]),
+        Kind::Cpu => trf("{} is very busy", &[&tr(&m.name)]),
+        Kind::Io if critical => tr("The disk is too slow for the current work"),
+        Kind::Io => tr("Programs are waiting for the disk"),
+        _ if critical => trf("{} is almost full", &[&tr(&m.name)]),
+        _ => trf("{} is getting full", &[&tr(&m.name)]),
+    }
+}
+
+/// Changes only the rows that differ, so open controls keep their state.
+fn update_model<T: Clone + PartialEq + 'static>(old: &ModelRc<T>, new: Vec<T>, set: impl FnOnce(ModelRc<T>)) {
+    use slint::Model;
+    if old.row_count() != new.len() || new.is_empty() {
+        return set(model(new));
+    }
+    for (i, v) in new.into_iter().enumerate() {
+        if old.row_data(i).as_ref() != Some(&v) {
+            old.set_row_data(i, v);
+        }
+    }
+}
+
+fn folder_size(paths: &[String]) -> String {
+    let home = crate::config::home();
+    let full: Vec<String> = paths
+        .iter()
+        .map(|p| match p.strip_prefix("~/") {
+            Some(rest) => home.join(rest).display().to_string(),
+            None => p.clone(),
+        })
+        .collect();
+    if full.is_empty() {
+        return String::new();
+    }
+    let total: f64 = full
+        .iter()
+        .filter_map(|p| units::run("nice", &["-n", "19", "du", "-sB1", "--", p]).ok())
+        .filter_map(|t| t.split_whitespace().next()?.parse::<f64>().ok())
+        .sum();
+    if total < 1024.0 * 1024.0 { tr("Empty") } else { sample::size(total) }
+}
+
+/// Connects the buttons of the window.
+fn connect(w: &Dashboard) {
+    let api = w.global::<Api>();
+    api.on_choose_format(|i| {
+        with(|a| a.choose_format(Some(if i == 0 { Format::Percent } else { Format::Value })));
+    });
+    api.on_end_process(|pid, force| {
+        with(|a| a.end_process(pid, force));
+    });
+    api.on_find_process(|t| {
+        with(|a| {
+            a.process_filter = t.trim().into();
+            a.show_live();
+        });
+    });
+    api.on_sort_processes(|i| {
+        with(|a| {
+            a.by_cpu = i == 1;
+            a.show_live();
+        });
+    });
+    api.on_close_app(|n| {
+        with(|a| a.close_app(&n));
+    });
+    api.on_rule_enable(|i, on| {
+        with(|a| {
+            if let Some(r) = a.config.limits.rules.get_mut(i as usize) {
+                r.enabled = on;
+                a.save();
+                a.sync_limits();
+                a.show_rules();
+                a.show_live();
+            }
+        });
+    });
+    api.on_rule_set(|i, field, v| with(|a| a.rule_set(i as usize, &field, v)).unwrap_or(v));
+    api.on_rule_text(|field, v| rule_text(&field, v).into());
+    api.on_preset(|k| {
+        with(|a| {
+            let Some(p) = a.config.limits.presets.get(k as usize).cloned() else { return };
+            if let Some(r) = a.config.limits.rules.first_mut() {
+                (r.cpu, r.memory_soft, r.memory_hard, r.swap) = (p.cpu, p.memory_soft, p.memory_hard, p.swap);
+            }
+            a.save();
+            a.sync_limits();
+            a.show_rules();
+        });
+    });
+    api.on_metric_panel(|i, on| {
+        with(|a| {
+            if let Some(m) = a.config.metrics.0.get_mut(i as usize) {
+                m.in_panel = on;
+                a.save();
+                a.update_tray();
+                a.show_live();
+            }
+        });
+    });
+    api.on_metric_alert(|i, on| {
+        with(|a| {
+            if let Some(m) = a.config.metrics.0.get_mut(i as usize) {
+                m.alert = on;
+                a.save();
+                a.show_live();
+            }
+        });
+    });
+    api.on_metric_level(|i, critical, v| {
+        with(|a| {
+            let Some(m) = a.config.metrics.0.get_mut(i as usize) else { return v };
+            if critical {
+                m.critical = v as f64;
+                m.warn = m.warn.min(m.critical);
+            } else {
+                m.warn = v as f64;
+                m.critical = m.critical.max(m.warn);
+            }
+            a.save();
+            post(|a| a.show_live());
+            v
+        })
+        .unwrap_or(v)
+    });
+    api.on_option(|name, v| {
+        with(|a| a.option(&name, v));
+    });
+    api.on_test_warning(test_warning);
+    api.on_system_value(|i, v| {
+        with(|a| a.system_value(i as usize, v as i64));
+    });
+    api.on_system_recommended(|| {
+        with(|a| {
+            for (s, now) in a.config.system.settings.iter().zip(&a.system_now) {
+                if *now != Some(s.recommended) {
+                    a.system_new.insert(system::id(s), s.recommended);
+                }
+            }
+            a.show_system();
+        });
+    });
+    api.on_system_apply(|| {
+        with(|a| a.system_run(false));
+    });
+    api.on_system_undo(|| {
+        with(|a| a.system_run(true));
+    });
+    api.on_clean(|i| {
+        with(|a| a.clean(i as usize));
+    });
+    api.on_open_config(|| {
+        with(|a| {
+            let p = a.path.display().to_string();
+            // Own scope and thread: the editor may stay open longer than Resguard.
+            std::thread::spawn(move || {
+                let args = ["--user", "--scope", "--quiet", "--slice=app.slice", "--", "xdg-open", &p];
+                if let Err(e) = units::run("systemd-run", &args) {
+                    post(move |a| a.say(&trf("Cannot open the file: {}", &[first_line(&e)]), true));
+                }
+            });
+        });
+    });
+    api.on_reset_config(|| {
+        with(|a| {
+            a.config = Config::default();
+            a.save();
+            a.after_change();
+            a.say(&tr("Defaults restored. All limits are off."), false);
+        });
+    });
+    api.on_tab_opened(|t| {
+        post(move |a| a.tab_opened(t)); // later: the window may report this while it is being opened
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    //! Clicks through the real window without a screen.
+    use super::*;
+    use i_slint_backend_testing::ElementHandle;
+    use std::cell::RefCell as Cell_;
+
+    fn press(w: &Dashboard, label: &str) {
+        // The text inside a control carries the same label.
+        let e = ElementHandle::find_by_accessible_label(w, label)
+            .find(|e| e.accessible_role() != Some(i_slint_backend_testing::AccessibleRole::Text));
+        e.unwrap_or_else(|| panic!("no control \"{label}\"")).invoke_accessible_default_action();
+    }
+
+    #[test]
+    fn controls_call_the_app() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = Dashboard::new().unwrap();
+        w.window().set_size(slint::LogicalSize::new(1100.0, 3000.0));
+        let log = Rc::new(Cell_::new(Vec::<String>::new()));
+        let api = w.global::<Api>();
+        let l = log.clone();
+        api.on_rule_enable(move |i, on| l.borrow_mut().push(format!("enable {i} {on}")));
+        let l = log.clone();
+        api.on_rule_set(move |i, f, v| {
+            l.borrow_mut().push(format!("set {i} {f} {v}"));
+            v
+        });
+        let l = log.clone();
+        api.on_preset(move |i| l.borrow_mut().push(format!("preset {i}")));
+        let l = log.clone();
+        api.on_close_app(move |n| l.borrow_mut().push(format!("close {n}")));
+        let l = log.clone();
+        api.on_clean(move |i| l.borrow_mut().push(format!("clean {i}")));
+        let l = log.clone();
+        api.on_system_apply(move || l.borrow_mut().push("apply".into()));
+        api.on_rule_text(|f, v| rule_text(&f, v).into());
+        w.set_presets(model(vec!["Balanced".into()]));
+        let rule = |enabled| RuleView {
+            name: "All".into(), help: "".into(), enabled, cpu: 85.0, soft: 75.0, hard: 85.0, swap: 60.0, priority: 100.0,
+        };
+        w.set_rules(model(vec![rule(false)]));
+        w.set_apps(model(vec![AppView {
+            name: "Chrome".into(), memory: "1 GB".into(), cpu: "1%".into(), share: 50.0, closable: true,
+        }]));
+        w.set_cleanup(model(vec![CleanView {
+            name: "Trash".into(), help: "".into(), size: "1 GB".into(), state: "".into(), busy: false,
+        }]));
+        w.show().unwrap();
+
+        press(&w, "Close");
+        assert!(log.borrow().is_empty(), "closing an app needs a second click");
+        press(&w, "Really close?");
+        assert_eq!(log.take(), ["close Chrome"]);
+
+        press(&w, "Processes");
+        let l = log.clone();
+        w.global::<Api>().on_end_process(move |pid, force| l.borrow_mut().push(format!("end {pid} {force}")));
+        let row = |state, protected| ProcessView {
+            pid: 42, name: "x".into(), detail: "".into(), memory: "".into(), cpu: "".into(), reason: "".into(), state, protected,
+        };
+        w.set_processes(model(vec![row(0, false)]));
+        press(&w, "End");
+        assert!(log.borrow().is_empty(), "ending a process needs a second click");
+        press(&w, "Really end?");
+        assert_eq!(log.take(), ["end 42 false"]);
+        w.set_processes(model(vec![row(2, false)]));
+        press(&w, "Force to end");
+        assert_eq!(log.take(), ["end 42 true"]);
+        w.set_processes(model(vec![row(0, true)]));
+        assert!(ElementHandle::find_by_accessible_label(&w, "End").next().is_none(), "protected processes have no button");
+
+        press(&w, "Limits");
+        assert_eq!(w.get_tab(), 1);
+        press(&w, "All");
+        assert_eq!(log.take(), ["enable 0 true"]);
+        w.set_rules(model(vec![rule(true)]));
+        press(&w, "Balanced");
+        assert_eq!(log.take(), ["preset 0"]);
+        let slider = ElementHandle::find_by_accessible_label(&w, "Processor")
+            .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Slider))
+            .expect("slider");
+        slider.set_accessible_value("60");
+        assert_eq!(log.take(), ["set 0 cpu 60"]);
+
+        press(&w, "Free disk space");
+        press(&w, "Remove");
+        assert!(log.borrow().is_empty(), "removing needs a second click");
+        press(&w, "Really remove?");
+        assert_eq!(log.take(), ["clean 0"]);
+
+        press(&w, "Ubuntu settings");
+        let apply = ElementHandle::find_by_accessible_label(&w, "Apply").next().unwrap();
+        apply.invoke_accessible_default_action();
+        assert!(log.borrow().is_empty(), "Apply does nothing without a change");
+        w.set_system_preview("set -e".into());
+        press(&w, "Apply");
+        assert_eq!(log.take(), ["apply"]);
+    }
+
+    #[test]
+    fn slider_text_explains_the_value() {
+        MACHINE.set(Machine { cores: 12.0, memory: 16 << 30, swap: 4 << 30 });
+        assert_eq!(rule_text("cpu", 50.0), "50%  (6.0 cores)");
+        assert_eq!(rule_text("soft", 50.0), "50%  (8.0 GB)");
+        assert_eq!(rule_text("hard", 100.0), "No limit");
+        assert_eq!(rule_text("priority", 500.0), "Higher (500)");
+    }
+}

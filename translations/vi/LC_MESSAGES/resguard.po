@@ -1,0 +1,658 @@
+# Vietnamese texts of Resguard, used by the window (Slint) and by src/i18n.rs.
+# One line per text.
+msgid ""
+msgstr "Language: vi\nContent-Type: text/plain; charset=UTF-8\nPlural-Forms: nplurals=1; plural=0;\n"
+
+msgid "{} used"
+msgstr "Đã dùng {}"
+
+msgid "Protected"
+msgstr "Được bảo vệ"
+
+msgid "Ending…"
+msgstr "Đang kết thúc…"
+
+msgid "Force to end"
+msgstr "Buộc kết thúc"
+
+msgid "Really end?"
+msgstr "Chắc chắn?"
+
+msgid "End"
+msgstr "Kết thúc"
+
+msgid "Overview"
+msgstr "Tổng quan"
+
+msgid "Processes"
+msgstr "Tiến trình"
+
+msgid "Limits"
+msgstr "Giới hạn"
+
+msgid "Warnings"
+msgstr "Cảnh báo"
+
+msgid "Ubuntu settings"
+msgstr "Cài đặt Ubuntu"
+
+msgid "Free disk space"
+msgstr "Dọn ổ đĩa"
+
+msgid "Options"
+msgstr "Tùy chọn"
+
+msgid "Percentage"
+msgstr "Phần trăm"
+
+msgid "Used / maximum"
+msgstr "Đã dùng / tối đa"
+
+msgid "Apps using the most memory"
+msgstr "Ứng dụng dùng nhiều bộ nhớ nhất"
+
+msgid "Memory"
+msgstr "Bộ nhớ"
+
+msgid "Processor"
+msgstr "Bộ xử lý"
+
+msgid "Really close?"
+msgstr "Chắc chắn?"
+
+msgid "Close"
+msgstr "Đóng"
+
+msgid "End a process that takes too much. Unsaved work in it is lost."
+msgstr "Kết thúc tiến trình chiếm quá nhiều tài nguyên. Dữ liệu chưa lưu trong đó sẽ mất."
+
+msgid "Suggested to end"
+msgstr "Gợi ý kết thúc"
+
+msgid "Nothing stands out now."
+msgstr "Hiện không có tiến trình nào bất thường."
+
+msgid "All my processes"
+msgstr "Tất cả tiến trình của tôi"
+
+msgid "Find by name"
+msgstr "Tìm theo tên"
+
+msgid "Stop apps from taking the whole computer. A limit works as soon as you switch it on and ends when you switch it off. No password needed."
+msgstr "Không để ứng dụng chiếm hết máy tính. Giới hạn có hiệu lực ngay khi bật và hết khi tắt. Không cần mật khẩu."
+
+msgid "Quick choice:"
+msgstr "Chọn nhanh:"
+
+msgid "Most it may use"
+msgstr "Mức tối đa được dùng"
+
+msgid "Memory: slow down at"
+msgstr "Bộ nhớ: làm chậm từ"
+
+msgid "The app gets slower, nothing is closed"
+msgstr "Ứng dụng chậm lại, không bị đóng"
+
+msgid "Memory: never above"
+msgstr "Bộ nhớ: không vượt quá"
+
+msgid "The app is closed if it needs more"
+msgstr "Ứng dụng bị đóng nếu cần nhiều hơn"
+
+msgid "Swap"
+msgstr "Bộ nhớ swap"
+
+msgid "Most disk space used as memory"
+msgstr "Phần ổ đĩa tối đa dùng làm bộ nhớ"
+
+msgid "Priority"
+msgstr "Độ ưu tiên"
+
+msgid "Who goes first when the processor is full"
+msgstr "Ai được chạy trước khi bộ xử lý đầy tải"
+
+msgid "Keep limits after quitting Resguard"
+msgstr "Giữ giới hạn sau khi thoát Resguard"
+
+msgid "Otherwise all limits are removed when you quit."
+msgstr "Nếu tắt, mọi giới hạn được gỡ bỏ khi bạn thoát."
+
+msgid "A small window appears under the taskbar when usage stays above a level."
+msgstr "Một cửa sổ nhỏ hiện dưới thanh tác vụ khi mức sử dụng vượt ngưỡng."
+
+msgid "Show warnings"
+msgstr "Hiện cảnh báo"
+
+msgid "Warning tooltip"
+msgstr "Cửa sổ cảnh báo"
+
+msgid "Shown by Resguard, with the heaviest apps."
+msgstr "Do Resguard hiển thị, kèm các ứng dụng nặng nhất."
+
+msgid "Ubuntu notification"
+msgstr "Thông báo của Ubuntu"
+
+msgid "Also kept in the notification list."
+msgstr "Được lưu trong danh sách thông báo."
+
+msgid "Show a test warning"
+msgstr "Hiện cảnh báo thử"
+
+msgid "Now: {}"
+msgstr "Hiện tại: {}"
+
+msgid "Warning"
+msgstr "Cảnh báo"
+
+msgid "Orange"
+msgstr "Màu cam"
+
+msgid "Critical"
+msgstr "Nguy cấp"
+
+msgid "Red"
+msgstr "Màu đỏ"
+
+msgid "Wait before warning"
+msgstr "Chờ trước khi cảnh báo"
+
+msgid "Short peaks are ignored."
+msgstr "Bỏ qua các lần tăng ngắn."
+
+msgid "seconds"
+msgstr "giây"
+
+msgid "Warn again after"
+msgstr "Cảnh báo lại sau"
+
+msgid "minutes"
+msgstr "phút"
+
+msgid "Hide the tooltip after"
+msgstr "Ẩn cửa sổ cảnh báo sau"
+
+msgid "Pause button"
+msgstr "Nút tạm dừng"
+
+msgid "How long warnings stay quiet."
+msgstr "Thời gian tạm ngừng cảnh báo."
+
+msgid "Tooltip position"
+msgstr "Vị trí cửa sổ cảnh báo"
+
+msgid "Top right"
+msgstr "Trên phải"
+
+msgid "Top left"
+msgstr "Trên trái"
+
+msgid "Bottom right"
+msgstr "Dưới phải"
+
+msgid "Bottom left"
+msgstr "Dưới trái"
+
+msgid "Settings of Ubuntu itself that help against freezes. They stay after a restart. Ubuntu asks for an administrator password."
+msgstr "Cài đặt của chính Ubuntu giúp tránh treo máy. Vẫn giữ sau khi khởi động lại. Ubuntu sẽ hỏi mật khẩu quản trị."
+
+msgid "Now: {}    Recommended: {}"
+msgstr "Hiện tại: {}    Khuyên dùng: {}"
+
+msgid "No changes selected"
+msgstr "Chưa chọn thay đổi nào"
+
+msgid "These commands will run"
+msgstr "Các lệnh sau sẽ được chạy"
+
+msgid "Use recommended values"
+msgstr "Dùng giá trị khuyên dùng"
+
+msgid "Waiting for password…"
+msgstr "Đang chờ mật khẩu…"
+
+msgid "Apply"
+msgstr "Áp dụng"
+
+msgid "Undo all"
+msgstr "Hoàn tác tất cả"
+
+msgid "Remove files that are safe to lose. Nothing is removed until you confirm."
+msgstr "Xóa các tệp không còn cần thiết. Không xóa gì cho đến khi bạn xác nhận."
+
+msgid "Working…"
+msgstr "Đang xử lý…"
+
+msgid "Really remove?"
+msgstr "Chắc chắn xóa?"
+
+msgid "Remove"
+msgstr "Xóa"
+
+msgid "Changes are saved right away."
+msgstr "Thay đổi được lưu ngay."
+
+msgid "Taskbar"
+msgstr "Thanh tác vụ"
+
+msgid "Show usage as"
+msgstr "Hiển thị dạng"
+
+msgid "Left click on the taskbar text"
+msgstr "Bấm chuột trái vào thanh tác vụ"
+
+msgid "Right click opens the menu."
+msgstr "Bấm chuột phải để mở menu."
+
+msgid "Switch format"
+msgstr "Đổi dạng hiển thị"
+
+msgid "Open the window"
+msgstr "Mở cửa sổ"
+
+msgid "Short name: {}"
+msgstr "Tên ngắn: {}"
+
+msgid "In front of the numbers"
+msgstr "Phía trước con số"
+
+msgid "Saved. Log out of Ubuntu and in again to see the symbols."
+msgstr "Đã lưu. Hãy đăng xuất Ubuntu rồi đăng nhập lại để thấy biểu tượng."
+
+msgid "Log out of Ubuntu and in again once. Until then the taskbar shows names instead of symbols, and a left click opens the menu."
+msgstr "Hãy đăng xuất Ubuntu rồi đăng nhập lại một lần. Trước đó thanh tác vụ hiện tên thay cho biểu tượng, và bấm chuột trái sẽ mở menu."
+
+msgid "Symbols"
+msgstr "Biểu tượng"
+
+msgid "Names"
+msgstr "Tên"
+
+msgid "General"
+msgstr "Chung"
+
+msgid "Colours"
+msgstr "Màu sắc"
+
+msgid "Dark"
+msgstr "Tối"
+
+msgid "Light"
+msgstr "Sáng"
+
+msgid "Language"
+msgstr "Ngôn ngữ"
+
+msgid "Same as Ubuntu"
+msgstr "Theo Ubuntu"
+
+msgid "Measure every"
+msgstr "Đo mỗi"
+
+msgid "For the taskbar. A higher number uses less power."
+msgstr "Cho thanh tác vụ. Số lớn hơn thì nhẹ máy hơn."
+
+msgid "Measure while this window is open"
+msgstr "Đo khi cửa sổ này đang mở"
+
+msgid "Start when I log in"
+msgstr "Chạy khi đăng nhập"
+
+msgid "All settings"
+msgstr "Tất cả cài đặt"
+
+msgid "Names, app groups, extra disks, clean-up commands and presets are in this file:"
+msgstr "Tên, nhóm ứng dụng, ổ đĩa thêm, lệnh dọn dẹp và mức chọn nhanh nằm trong tệp này:"
+
+msgid "Open settings file"
+msgstr "Mở tệp cài đặt"
+
+msgid "Really reset?"
+msgstr "Chắc chắn?"
+
+msgid "Reset to defaults"
+msgstr "Đặt lại mặc định"
+
+msgid "Settings file has a mistake, defaults are used: {}"
+msgstr "Tệp cài đặt có lỗi, đang dùng mặc định: {}"
+
+msgid "Settings file loaded."
+msgstr "Đã nạp tệp cài đặt."
+
+msgid "Settings file not used: {}"
+msgstr "Không dùng tệp cài đặt: {}"
+
+msgid "Show used / maximum"
+msgstr "Hiện đã dùng / tối đa"
+
+msgid "Show percentage"
+msgstr "Hiện phần trăm"
+
+msgid "Turn warnings on again"
+msgstr "Bật lại cảnh báo"
+
+msgid "Pause warnings for {} minutes"
+msgstr "Tạm dừng cảnh báo {} phút"
+
+msgid "Programs waited for the disk {} of the time."
+msgstr "Chương trình phải chờ ổ đĩa {} thời gian."
+
+msgid "{} used on {}"
+msgstr "Đã dùng {} trên {}"
+
+msgid "{} cores"
+msgstr "{} nhân"
+
+msgid "Free space"
+msgstr "Dọn ổ đĩa"
+
+msgid "See processes"
+msgstr "Xem tiến trình"
+
+msgid "See details"
+msgstr "Xem chi tiết"
+
+msgid "Pause {} min"
+msgstr "Tạm dừng {} phút"
+
+msgid "Limit not set: {}"
+msgstr "Chưa đặt được giới hạn: {}"
+
+msgid "On. Not running now; the limit starts with the app."
+msgstr "Đang bật. Ứng dụng chưa chạy; giới hạn có hiệu lực khi mở."
+
+msgid "Not running now."
+msgstr "Hiện không chạy."
+
+msgid "Using {} of memory now."
+msgstr "Đang dùng {} bộ nhớ."
+
+msgid " This is over \"never above\": that limit waits until usage drops, so nothing is closed now."
+msgstr " Đang cao hơn mức \"không vượt quá\": giới hạn này chờ đến khi giảm xuống, nên chưa đóng gì cả."
+
+msgid " This is over \"slow down at\": the app is slowed down."
+msgstr " Đang cao hơn mức \"làm chậm từ\": ứng dụng đang bị làm chậm."
+
+msgid " The limit counts for each of the {} running parts."
+msgstr " Giới hạn tính riêng cho từng phần trong {} phần đang chạy."
+
+msgid "Settings not saved: {}"
+msgstr "Chưa lưu được cài đặt: {}"
+
+msgid "Everything is fine. There is enough room for more apps."
+msgstr "Mọi thứ đều ổn. Máy còn đủ tài nguyên."
+
+msgid "OK"
+msgstr "Tốt"
+
+msgid "High"
+msgstr "Cao"
+
+msgid "{}, running for {}, PID {}"
+msgstr "{}, đã chạy {}, PID {}"
+
+msgid "Uses the processor the most now"
+msgstr "Đang dùng bộ xử lý nhiều nhất"
+
+msgid "Uses a lot of memory"
+msgstr "Dùng nhiều bộ nhớ"
+
+msgid "Has kept the processor busy for a long time"
+msgstr "Chiếm bộ xử lý trong thời gian dài"
+
+msgid "Still running although its terminal command has ended"
+msgstr "Vẫn chạy dù lệnh terminal đã kết thúc"
+
+msgid "{} was not ended: {}"
+msgstr "Không kết thúc được {}: {}"
+
+msgid "{} has ended."
+msgstr "{} đã kết thúc."
+
+msgid "Start at login not changed: {}"
+msgstr "Chưa đổi được chạy khi đăng nhập: {}"
+
+msgid "Ubuntu decides"
+msgstr "Ubuntu tự chọn"
+
+msgid "Ubuntu settings restored."
+msgstr "Đã khôi phục cài đặt Ubuntu."
+
+msgid "Ubuntu settings changed."
+msgstr "Đã đổi cài đặt Ubuntu."
+
+msgid "Done."
+msgstr "Xong."
+
+msgid "Did not work: {}"
+msgstr "Không thành công: {}"
+
+msgid "Closing {}…"
+msgstr "Đang đóng {}…"
+
+msgid "{} is closed."
+msgstr "Đã đóng {}."
+
+msgid "Higher"
+msgstr "Cao hơn"
+
+msgid "Lower"
+msgstr "Thấp hơn"
+
+msgid "Normal"
+msgstr "Bình thường"
+
+msgid "No limit"
+msgstr "Không giới hạn"
+
+msgid "{} (system)"
+msgstr "{} (hệ thống)"
+
+msgid "{} ({} tabs)"
+msgstr "{} ({} thẻ)"
+
+msgid "less than a minute"
+msgstr "chưa đến 1 phút"
+
+msgid "{} min"
+msgstr "{} phút"
+
+msgid "{} h {} min"
+msgstr "{} giờ {} phút"
+
+msgid "{} d {} h"
+msgstr "{} ngày {} giờ"
+
+msgid "{} is at its limit"
+msgstr "{} đã chạy hết mức"
+
+msgid "{} is very busy"
+msgstr "{} đang rất bận"
+
+msgid "The disk is too slow for the current work"
+msgstr "Ổ đĩa quá chậm cho công việc hiện tại"
+
+msgid "Programs are waiting for the disk"
+msgstr "Chương trình đang phải chờ ổ đĩa"
+
+msgid "{} is almost full"
+msgstr "{} sắp đầy"
+
+msgid "{} is getting full"
+msgstr "{} đang đầy dần"
+
+msgid "Empty"
+msgstr "Trống"
+
+msgid "Cannot open the file: {}"
+msgstr "Không mở được tệp: {}"
+
+msgid "Defaults restored. All limits are off."
+msgstr "Đã đặt lại mặc định. Mọi giới hạn đều tắt."
+
+msgid "{} of {} cores"
+msgstr "{} / {} nhân"
+
+msgid "{} of the time"
+msgstr "{} thời gian"
+
+msgid "Not available"
+msgstr "Không có"
+
+msgid "{} of {} GB"
+msgstr "{} / {} GB"
+
+msgid "{}: choose a value from {} to {}"
+msgstr "{}: chọn giá trị từ {} đến {}"
+
+msgid "{}: only vm.* settings are allowed"
+msgstr "{}: chỉ cho phép cài đặt vm.*"
+
+msgid "Nothing to change"
+msgstr "Không có gì để đổi"
+
+msgid "Not changed: administrator permission was not given."
+msgstr "Chưa thay đổi: không có quyền quản trị."
+
+msgid "Resource usage: {}"
+msgstr "Mức sử dụng tài nguyên: {}"
+
+msgid "Open dashboard"
+msgstr "Mở bảng điều khiển"
+
+msgid "End a process…"
+msgstr "Kết thúc tiến trình…"
+
+msgid "Limit apps…"
+msgstr "Giới hạn ứng dụng…"
+
+msgid "{} seconds"
+msgstr "{} giây"
+
+msgid "Quit Resguard"
+msgstr "Thoát Resguard"
+
+msgid "Disk space"
+msgstr "Ổ đĩa"
+
+msgid "Disk waiting"
+msgstr "Chờ ổ đĩa"
+
+msgid "CPU"
+msgstr "CPU"
+
+msgid "RAM"
+msgstr "RAM"
+
+msgid "DISK"
+msgstr "ĐĨA"
+
+msgid "SWAP"
+msgstr "SWAP"
+
+msgid "WAIT"
+msgstr "CHỜ"
+
+msgid "All apps together"
+msgstr "Tất cả ứng dụng"
+
+msgid "Keeps a reserve for the desktop, so Ubuntu still responds when apps are busy."
+msgstr "Giữ lại một phần cho màn hình làm việc để Ubuntu vẫn phản hồi khi ứng dụng bận."
+
+msgid "Web browsers"
+msgstr "Trình duyệt web"
+
+msgid "Chrome, Chromium and Firefox."
+msgstr "Chrome, Chromium và Firefox."
+
+msgid "Code editor"
+msgstr "Trình soạn thảo mã"
+
+msgid "Visual Studio Code and its extensions."
+msgstr "Visual Studio Code và các tiện ích của nó."
+
+msgid "Terminals"
+msgstr "Terminal"
+
+msgid "Everything started from a terminal: builds, scripts, command line tools."
+msgstr "Mọi thứ chạy từ terminal: build, script, công cụ dòng lệnh."
+
+msgid "Desktop first"
+msgstr "Ưu tiên màn hình làm việc"
+
+msgid "Gives the desktop itself (panel, windows, mouse) more CPU time than the apps."
+msgstr "Cho màn hình làm việc (thanh tác vụ, cửa sổ, chuột) nhiều thời gian CPU hơn ứng dụng."
+
+msgid "Relaxed"
+msgstr "Thoải mái"
+
+msgid "Balanced"
+msgstr "Cân bằng"
+
+msgid "Strict"
+msgstr "Chặt"
+
+msgid "Close the heaviest app when memory is stuck"
+msgstr "Đóng ứng dụng nặng nhất khi bộ nhớ bị nghẽn"
+
+msgid "Ubuntu closes the heaviest app when memory waiting passes this level. Lower reacts earlier."
+msgstr "Ubuntu đóng ứng dụng nặng nhất khi mức chờ bộ nhớ vượt ngưỡng này. Số nhỏ hơn thì phản ứng sớm hơn."
+
+msgid "Use of swap"
+msgstr "Mức dùng swap"
+
+msgid "How eagerly memory is moved to the disk. Lower means less disk traffic."
+msgstr "Mức độ chuyển bộ nhớ ra ổ đĩa. Số nhỏ hơn thì ít đọc ghi ổ đĩa hơn."
+
+msgid "Free memory reserve"
+msgstr "Bộ nhớ trống dự trữ"
+
+msgid "Higher starts freeing memory earlier, which avoids sudden freezes."
+msgstr "Số lớn hơn thì giải phóng bộ nhớ sớm hơn, tránh treo máy đột ngột."
+
+msgid "Maximum unsaved data"
+msgstr "Dữ liệu chờ ghi tối đa"
+
+msgid "Share of memory that may wait to be written. Lower avoids long pauses when copying files."
+msgstr "Phần bộ nhớ được phép chờ ghi. Số nhỏ hơn tránh bị khựng lâu khi chép tệp."
+
+msgid "Start saving data at"
+msgstr "Bắt đầu ghi dữ liệu từ"
+
+msgid "Share of memory at which writing to the disk starts in the background."
+msgstr "Phần bộ nhớ mà từ đó Ubuntu bắt đầu ghi ngầm ra ổ đĩa."
+
+msgid "System log size"
+msgstr "Dung lượng nhật ký hệ thống"
+
+msgid "Maximum disk space for the system log. Older entries are removed."
+msgstr "Dung lượng tối đa cho nhật ký hệ thống. Mục cũ hơn sẽ bị xóa."
+
+msgid "Trash"
+msgstr "Thùng rác"
+
+msgid "Deletes the files in the trash for good."
+msgstr "Xóa vĩnh viễn các tệp trong thùng rác."
+
+msgid "Picture previews"
+msgstr "Ảnh xem trước"
+
+msgid "Small previews made by the file manager. They are created again when needed."
+msgstr "Ảnh nhỏ do trình quản lý tệp tạo ra. Sẽ được tạo lại khi cần."
+
+msgid "npm downloads"
+msgstr "Gói tải về của npm"
+
+msgid "Packages kept by npm. They are downloaded again when needed."
+msgstr "Các gói npm lưu lại. Sẽ được tải lại khi cần."
+
+msgid "Python downloads"
+msgstr "Gói tải về của Python"
+
+msgid "Packages kept by pip. They are downloaded again when needed."
+msgstr "Các gói pip lưu lại. Sẽ được tải lại khi cần."
+
+msgid "Unused Docker layers"
+msgstr "Lớp Docker không dùng"
+
+msgid "Removes image layers without a name that no container uses."
+msgstr "Xóa các lớp ảnh không tên mà không container nào dùng."

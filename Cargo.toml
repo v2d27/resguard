@@ -1,0 +1,34 @@
+[package]
+name = "resguard"
+version = "0.1.0"
+edition = "2024"
+description = "Taskbar resource monitor and limiter for Ubuntu GNOME"
+license = "GPL-3.0-only"
+
+[dependencies]
+slint = { version = "~1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit-x11", "renderer-software", "software-renderer-systemfonts", "unstable-winit-030"] }
+ksni = { version = "0.4", default-features = false, features = ["tokio", "blocking", "ayatana"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+libc = "0.2"
+# Only to turn on run-time loading of libfontconfig (no pkg-config or -dev package needed to build).
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true
+panic = "abort"
+
+# Quick builds while developing.
+[profile.dev]
+debug = false
+opt-level = 0
+incremental = true
