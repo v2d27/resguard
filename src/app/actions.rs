@@ -28,6 +28,8 @@ pub struct Auto {
     sampler: ProcessSampler,
     list: Vec<Process>,
     stepped: Option<Instant>,
+    /// When `list` was read.
+    listed: Option<Instant>,
     pending: Option<Pending>,
     timer: Timer,
 }
@@ -56,10 +58,6 @@ impl App {
         }
     }
 
-    pub(super) fn is_counting_down(&self) -> bool {
-        self.auto.pending.is_some()
-    }
-
     /// With every measurement: decides whether something has to happen.
     pub(super) fn step_actions(&mut self) {
         let page_open = self.tab() == Some(10);
@@ -72,7 +70,9 @@ impl App {
         }
         self.auto.stepped = Some(Instant::now());
         let t = self.totals();
-        if page_open || self.auto.engine.needs_processes(&self.config.actions, &t) {
+        let old = self.auto.listed.is_none_or(|l| l.elapsed() >= self.auto.engine.every(&self.config.actions));
+        if page_open || self.auto.engine.needs_processes(&self.config.actions, &t, old) {
+            self.auto.listed = Some(Instant::now());
             self.auto.list = self.auto.sampler.read(&self.config.processes, self.sampler.mem_total, false);
         }
         let choice = self.auto.engine.step(Instant::now(), &self.config.actions, &t, &self.auto.list, &ps::full_name);
@@ -95,7 +95,10 @@ impl App {
             let text = format!("{}: {name}", title(rule));
             self.auto.engine.keep_running(choice.id, Instant::now(), &self.config.actions);
             self.events.add(events::What::Warning, text.clone());
-            return self.notify(&tr("Usage is too high"), &text);
+            if !self.is_quiet() {
+                self.notify(&tr("Usage is too high"), &text);
+            }
+            return;
         }
         self.auto.pending = Some(Pending { choice, name, at: Instant::now() });
         if self.config.actions.countdown_secs == 0 {
@@ -103,12 +106,11 @@ impl App {
         }
         let heading = title(rule);
         let detail = self.countdown_text();
-        let buttons = [tr("Keep it running"), tr("Do it now")];
-        if let Err(e) = self.ask_tip(&heading, &detail, percent, buttons) {
+        if !self.ask(super::tips::Question { heading, detail, percent }) {
             // Without the question nobody could say no, so nothing is done.
             self.auto.pending = None;
             self.auto.engine.rest(Instant::now(), &self.config.actions);
-            return eprintln!("resguard: countdown window: {e}");
+            return;
         }
         self.auto.timer.start(TimerMode::Repeated, Duration::from_millis(500), || {
             with(App::count_down);
@@ -130,18 +132,21 @@ impl App {
     }
 
     fn count_down(&mut self) {
+        // Ended by itself or by somebody else: nothing is left to ask about.
+        let gone = |p: &Pending| !std::path::Path::new("/proc").join(p.choice.id.pid.to_string()).exists();
+        if self.auto.pending.as_ref().is_some_and(gone) {
+            return self.stop_countdown();
+        }
         if self.seconds_left() == 0 {
             return self.act();
         }
-        if let Some(t) = &self.tip {
-            t.set_detail(self.countdown_text().into());
-        }
+        self.set_question_text(self.countdown_text());
     }
 
     fn stop_countdown(&mut self) {
         self.auto.timer.stop();
         self.auto.pending = None;
-        self.hide_tip();
+        self.end_question();
     }
 
     pub(super) fn keep_running(&mut self) {

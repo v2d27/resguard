@@ -1,5 +1,6 @@
 //! The taskbar item: a small bar chart icon, the usage text and a menu.
 
+use crate::app::minutes_text;
 use crate::config::Gesture;
 use crate::icons::{Glyph, SIZE};
 use crate::sample::Level;
@@ -12,7 +13,8 @@ use ksni::{Icon, MenuItem, Orientation};
 pub enum Event {
     Toggle,
     Open(i32),
-    Snooze,
+    /// No warnings for so many minutes; 0 turns them on again.
+    Silence(u64),
     /// Seconds between two measurements.
     Interval(u32),
     Quit,
@@ -25,7 +27,10 @@ pub struct Tray {
     /// Symbol of the first value; without it the bars are drawn.
     pub picture: Option<Glyph>,
     pub toggle_text: String,
-    pub snooze_text: String,
+    /// `Silent until 17:30`, or empty.
+    pub silent: String,
+    /// Choices in minutes.
+    pub silences: Vec<u64>,
     pub interval: f64,
     pub intervals: Vec<u32>,
     /// Makes the menu change together with the language.
@@ -33,6 +38,12 @@ pub struct Tray {
     pub double_click: Gesture,
     pub middle_click: Gesture,
     pub scroll: Gesture,
+}
+
+impl Tray {
+    pub fn same_besides_text(&self, other: &Self) -> bool {
+        *self == Tray { label: self.label.clone(), ..other.clone() }
+    }
 }
 
 fn send(e: Event) {
@@ -111,7 +122,7 @@ impl ksni::Tray for Tray {
         self.label.clone()
     }
     fn tool_tip(&self) -> ksni::ToolTip {
-        ksni::ToolTip { title: "Resguard".into(), description: self.label.clone(), ..Default::default() }
+        ksni::ToolTip { title: "Resguard".into(), /* no text: it would be sent to the desktop with every change */ ..Default::default() }
     }
     fn activate(&mut self, _x: i32, _y: i32, _token: Option<String>) {
         gesture(self.double_click);
@@ -132,6 +143,12 @@ impl ksni::Tray for Tray {
             }
             .into()
         });
+        let silence = if self.silent.is_empty() {
+            let choices = self.silences.iter().map(|&m| item(&minutes_text(m), Event::Silence(m))).collect();
+            Submenu { label: tr("Silence warnings"), submenu: choices, ..Default::default() }.into()
+        } else {
+            item(&format!("{} ({})", tr("Turn warnings on again"), self.silent), Event::Silence(0))
+        };
         let every = trf("Measure every {} seconds", &[&self.interval.to_string()]);
         // Pages first, then what changes the taskbar. No numbers: they are in the taskbar already.
         vec![
@@ -140,7 +157,7 @@ impl ksni::Tray for Tray {
             item(&tr("Limits"), Event::Open(1)),
             item(&tr("Free disk space"), Event::Open(4)),
             MenuItem::Separator,
-            item(&self.snooze_text, Event::Snooze),
+            silence,
             Submenu { label: every, submenu: choices.collect(), ..Default::default() }.into(),
             item(&self.toggle_text, Event::Toggle),
             MenuItem::Separator,

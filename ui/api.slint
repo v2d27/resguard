@@ -4,6 +4,8 @@ export struct MetricView {
     // -1 where nothing was measured
     history: [float],
 }
+// One warning in the small window.
+export struct NoteView { title: string, detail: string, apps: string, page-text: string, percent: float, level: int }
 export struct AppView { name: string, memory: string, cpu: string, share: float, closable: bool }
 export struct RuleView {
     name: string, help: string, enabled: bool,

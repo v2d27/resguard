@@ -162,12 +162,6 @@ msgstr "phút"
 msgid "Hide the tooltip after"
 msgstr "Ẩn cửa sổ cảnh báo sau"
 
-msgid "Pause button"
-msgstr "Nút tạm dừng"
-
-msgid "How long warnings stay quiet."
-msgstr "Thời gian tạm ngừng cảnh báo."
-
 msgid "Tooltip position"
 msgstr "Vị trí cửa sổ cảnh báo"
 
@@ -317,9 +311,6 @@ msgstr "Hiện phần trăm"
 
 msgid "Turn warnings on again"
 msgstr "Bật lại cảnh báo"
-
-msgid "Pause warnings for {} minutes"
-msgstr "Tạm dừng cảnh báo {} phút"
 
 msgid "Programs waited for the disk {} of the time."
 msgstr "Chương trình phải chờ ổ đĩa {} thời gian."
@@ -1757,3 +1748,42 @@ msgstr "Bản dựng triển khai đám mây"
 
 msgid "Made by AWS CDK, AWS SAM and Serverless."
 msgstr "Do AWS CDK, AWS SAM và Serverless tạo ra."
+
+msgid "Close {}"
+msgstr "Đóng {}"
+
+msgid "Silence…"
+msgstr "Tạm tắt…"
+
+msgid "Silence for"
+msgstr "Tạm tắt"
+
+msgid "Back"
+msgstr "Quay lại"
+
+msgid "Close all"
+msgstr "Đóng tất cả"
+
+msgid "Silent until {}"
+msgstr "Tạm tắt đến {}"
+
+msgid "Silence warnings"
+msgstr "Tạm tắt cảnh báo"
+
+msgid "{} warnings"
+msgstr "{} cảnh báo"
+
+msgid "Own choice for silence"
+msgstr "Thời gian tạm tắt riêng"
+
+msgid "Shown together with the hours."
+msgstr "Hiện cùng với các mốc giờ."
+
+msgid "{} h"
+msgstr "{} giờ"
+
+msgid "tomorrow {}"
+msgstr "{} ngày mai"
+
+msgid "and {} more"
+msgstr "và {} mục nữa"

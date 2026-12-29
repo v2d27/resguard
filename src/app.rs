@@ -7,6 +7,7 @@ mod disk_page;
 #[path = "app/logs.rs"]
 mod logs_page;
 mod performance;
+mod tips;
 #[path = "app/processes.rs"]
 mod process_page;
 #[path = "app/services.rs"]
@@ -24,7 +25,7 @@ use crate::sample::{self, Level, Reading, Sampler, level};
 use crate::tray::{self, Event, Tray};
 use crate::units::{self, App as RunningApp, AppSampler};
 use crate::update::{self, Updates};
-use crate::{Api, AppView, CleanView, Dashboard, Live, MetricView, ProcessView, RuleView, SettingView, Tip, system};
+use crate::{Api, AppView, CleanView, Dashboard, Live, MetricView, ProcessView, RuleView, SettingView, system};
 use ksni::blocking::Handle;
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -35,6 +36,8 @@ use std::rc::Rc;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
+
+pub use tips::minutes_text;
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -66,13 +69,13 @@ pub struct App {
     /// When the values of `history` were measured.
     times: VecDeque<i64>,
     alerts: Vec<State>,
-    quiet_until: Option<Instant>,
+    tips: tips::Tips,
     tray: Option<Handle<Tray>>,
     tray_shown: Option<Tray>,
+    /// When the taskbar got its text, and the values in it.
+    tray_values: (Instant, Vec<Reading>),
     window: Option<Dashboard>,
-    tip: Option<Tip>,
     tick: Timer,
-    tip_timer: Timer,
     message_timer: Timer,
     worker: Sender<Job>,
     applied: Arc<Mutex<Applied>>,
@@ -122,8 +125,8 @@ pub fn handle(e: Event) {
         Event::Open(tab) => {
             with(|a| a.open(tab));
         }
-        Event::Snooze => {
-            with(App::snooze);
+        Event::Silence(minutes) => {
+            with(|a| a.silence(minutes));
         }
         Event::Interval(secs) => {
             with(|a| a.option("refresh", secs as i32));
@@ -151,9 +154,13 @@ pub fn left_click() {
 
 pub fn test_warning() {
     with(|a| {
-        let i = a.config.metrics.0.iter().position(|m| m.kind == Kind::Memory).unwrap_or(0);
-        a.apps = a.app_sampler.read(&a.config.general.app_names);
-        a.warn(i, Level::Warn);
+        // Two of them, to see how several warnings look together.
+        let shown = |(_, m): &(usize, &Metric)| matches!(m.kind, Kind::Memory | Kind::Disk);
+        let mut v: Vec<_> = a.config.metrics.0.iter().enumerate().filter(shown).map(|(i, _)| (i, Level::Warn)).take(2).collect();
+        if v.is_empty() {
+            v.push((0, Level::Warn));
+        }
+        a.warn(v);
     });
 }
 
@@ -191,13 +198,12 @@ pub fn start(open: Option<i32>) -> Result<(), String> {
         history: vec![],
         times: VecDeque::new(),
         alerts: vec![],
-        quiet_until: None,
+        tips: tips::Tips::load(),
         tray: None,
         tray_shown: None,
+        tray_values: (Instant::now(), vec![]),
         window: None,
-        tip: None,
         tick: Timer::default(),
-        tip_timer: Timer::default(),
         message_timer: Timer::default(),
         worker,
         applied: Arc::new(Mutex::new(Applied::load())),
@@ -273,7 +279,8 @@ impl App {
             self.sync_limits();
         }
         self.look_for_update();
-        match self.tab() {
+        self.show_silence();
+        match self.seen_tab() {
             Some(0) => self.load_services(60),
             Some(8) => self.load_services(10),
             Some(9) => self.follow_logs(),
@@ -317,10 +324,10 @@ impl App {
         // Looking at every app costs the most, so only when somebody needs the answer. Processor
         // use needs two looks, that is why a coming processor warning starts early.
         let warning = metrics.iter().zip(&self.alerts).any(|(m, a)| m.kind == Kind::Cpu && m.alert && a.is_pending());
-        if warning || self.tab() == Some(0) {
+        if warning || self.seen_tab() == Some(0) {
             self.apps = self.app_sampler.read(&self.config.general.app_names);
         }
-        if self.tab() == Some(6) {
+        if self.seen_tab() == Some(6) {
             self.read_processes();
         }
         self.measure_vitals();
@@ -335,12 +342,16 @@ impl App {
         self.window.as_ref().map(Dashboard::get_tab)
     }
 
+    /// The same, but nothing while the window is minimized: then nobody sees the numbers.
+    fn seen_tab(&self) -> Option<i32> {
+        self.tab().filter(|_| self.window.as_ref().is_some_and(|w| !w.window().is_minimized()))
+    }
+
     // ---- taskbar ----
 
     fn tray_state(&self) -> Tray {
         let c = &self.config;
         let pairs = || c.metrics.0.iter().zip(&self.readings);
-        let quiet = self.is_quiet();
         let first = c.metrics.0.iter().find(|m| m.in_panel).filter(|_| icons::in_use(&c.panel));
         let picture = first.and_then(Glyph::of);
         Tray {
@@ -359,11 +370,8 @@ impl App {
                 Format::Percent => tr("Show used / maximum"),
                 Format::Value => tr("Show percentage"),
             },
-            snooze_text: if quiet {
-                tr("Turn warnings on again")
-            } else {
-                trf("Pause warnings for {} minutes", &[&c.alerts.snooze_minutes.to_string()])
-            },
+            silent: self.silent_text(),
+            silences: self.silences(),
             interval: c.general.refresh_secs,
             intervals: c.general.interval_choices.clone(),
             vietnamese: i18n::active(),
@@ -373,11 +381,20 @@ impl App {
         }
     }
 
+    /// Usage goes up and down by a percent all the time. Every new text is work for the desktop, several times more than
+    /// the measurement itself, so tiny changes wait a little.
+    fn is_small_change(&self) -> bool {
+        let (at, old) = &self.tray_values;
+        let near = |(a, b): (&Reading, &Reading)| (a.percent - b.percent).abs() < 2.0;
+        at.elapsed() < Duration::from_secs(15) && old.len() == self.readings.len() && old.iter().zip(&self.readings).all(near)
+    }
+
     fn update_tray(&mut self) {
         let new = self.tray_state();
-        if self.tray_shown.as_ref() == Some(&new) {
+        if self.tray_shown.as_ref().is_some_and(|old| *old == new || (self.is_small_change() && old.same_besides_text(&new))) {
             return;
         }
+        self.tray_values = (Instant::now(), self.readings.clone());
         if let Some(t) = &self.tray {
             let n = new.clone();
             t.update(move |t| *t = n);
@@ -391,197 +408,9 @@ impl App {
             Format::Value => Format::Percent,
         });
         self.save();
+        self.tray_values.1.clear();
         self.update_tray();
         self.show_live();
-    }
-
-    // ---- warnings ----
-
-    fn is_quiet(&self) -> bool {
-        self.quiet_until.is_some_and(|t| Instant::now() < t)
-    }
-
-    fn snooze(&mut self) {
-        self.quiet_until = if self.is_quiet() {
-            None
-        } else {
-            Some(Instant::now() + Duration::from_secs(self.config.alerts.snooze_minutes * 60))
-        };
-        self.hide_tip();
-        self.update_tray();
-    }
-
-    fn check_alerts(&mut self) {
-        self.alerts.resize_with(self.config.metrics.0.len(), State::default);
-        if !self.config.alerts.enabled || self.is_quiet() {
-            return;
-        }
-        let now = Instant::now();
-        let mut worst: Option<(usize, Level)> = None;
-        for (i, m) in self.config.metrics.0.iter().enumerate().filter(|(_, m)| m.alert) {
-            if let Some(l) = self.alerts[i].step(now, self.readings[i].percent, m, &self.config.alerts)
-                && worst.is_none_or(|(_, w)| l > w) {
-                    worst = Some((i, l));
-                }
-        }
-        if let Some((i, l)) = worst {
-            self.warn(i, l);
-        }
-    }
-
-    fn warn(&mut self, i: usize, l: Level) {
-        if self.config.metrics.0.get(i).is_some_and(|m| !matches!(m.kind, Kind::Disk | Kind::Io)) {
-            self.apps = self.app_sampler.read(&self.config.general.app_names);
-        }
-        let (Some(m), Some(r)) = (self.config.metrics.0.get(i), self.readings.get(i)) else { return };
-        let heading = heading(m, l);
-        let detail = match m.kind {
-            Kind::Io => trf("Programs waited for the disk {} of the time.", &[&sample::percent_text(r)]),
-            Kind::Disk => trf("{} used on {}", &[&sample::value_text(m.kind, r), &m.path]),
-            _ => trf("{} used", &[&sample::value_text(m.kind, r)]),
-        };
-        let apps = self.heaviest(m.kind);
-        let (percent, a) = (r.percent as f32, self.config.alerts.clone());
-        // Memory and processor: the page where the cause can be ended.
-        let page = match m.kind {
-            Kind::Disk => 4,
-            Kind::Io => 0,
-            _ => 6,
-        };
-        self.describe_warning(l, format!("{heading}. {detail}"));
-        if a.notification {
-            let (h, d) = (heading.clone(), format!("{detail}\n{apps}"));
-            let urgency = if l == Level::Critical { "critical" } else { "normal" };
-            self.job(move || {
-                if let Err(e) = units::run("notify-send", &["-a", "Resguard", "-u", urgency, "--", &h, d.trim()]) {
-                    eprintln!("resguard: {e}");
-                }
-            });
-        }
-        // The question about an automatic action is more important.
-        if a.tooltip
-            && !self.is_counting_down()
-            && let Err(e) = self.show_tip(&heading, &detail, &apps, l, percent, page) {
-                eprintln!("resguard: warning window: {e}");
-            }
-    }
-
-    fn heaviest(&self, kind: Kind) -> String {
-        let mut v = self.apps.clone();
-        let list = |v: &[RunningApp], f: &dyn Fn(&RunningApp) -> String| {
-            v.iter().take(3).map(|a| format!("{}  {}", shown_name(a), f(a))).collect::<Vec<_>>().join("\n")
-        };
-        match kind {
-            Kind::Cpu => {
-                v.sort_by(|a, b| b.cores.total_cmp(&a.cores));
-                list(&v, &|a| trf("{} cores", &[&format!("{:.1}", a.cores)]))
-            }
-            Kind::Memory | Kind::Swap => list(&v, &|a| sample::size(a.memory as f64)),
-            Kind::Disk | Kind::Io => String::new(),
-        }
-    }
-
-    fn show_tip(&mut self, heading: &str, detail: &str, apps: &str, l: Level, percent: f32, page: i32) -> Result<(), String> {
-        let tip = self.new_tip()?;
-        tip.set_open_text(match page { 4 => tr("Free space"), 6 => tr("See processes"), _ => tr("See details") }.into());
-        tip.set_heading(heading.into());
-        tip.set_detail(detail.into());
-        tip.set_apps(apps.into());
-        tip.set_level(l as i32);
-        tip.set_percent(percent);
-        tip.set_pause_text(trf("Pause {} min", &[&self.config.alerts.snooze_minutes.to_string()]).into());
-        // Later, because the window must not be dropped inside its own callback.
-        tip.on_dismiss(|| post(App::hide_tip));
-        tip.on_pause(|| {
-            post(|a| {
-                if !a.is_quiet() {
-                    a.snooze();
-                }
-            })
-        });
-        tip.on_open(move || {
-            post(move |a| {
-                a.hide_tip();
-                a.open(page);
-            })
-        });
-        self.show_new_tip(tip)?;
-        let visible = Duration::from_secs(self.config.alerts.visible_secs);
-        self.tip_timer.start(TimerMode::SingleShot, visible, || {
-            with(App::hide_tip);
-        });
-        Ok(())
-    }
-
-    /// The countdown of an automatic action. Stays until it is answered or over.
-    fn ask_tip(&mut self, heading: &str, detail: &str, percent: f32, [keep, now]: [String; 2]) -> Result<(), String> {
-        let tip = self.new_tip()?;
-        tip.set_question(true);
-        tip.set_heading(heading.into());
-        tip.set_detail(detail.into());
-        tip.set_level(Level::Critical as i32);
-        tip.set_percent(percent);
-        tip.set_open_text(keep.into());
-        tip.set_pause_text(now.into());
-        tip.on_open(|| post(App::keep_running));
-        tip.on_pause(|| post(App::act));
-        self.show_new_tip(tip)
-    }
-
-    fn new_tip(&mut self) -> Result<Tip, String> {
-        self.hide_tip();
-        NEXT_IS_TIP.set(true);
-        let tip = Tip::new();
-        if let Ok(t) = &tip {
-            t.window(); // creates the native window settings now, while the flag is set
-        }
-        NEXT_IS_TIP.set(false);
-        let tip = tip.map_err(|e| e.to_string())?;
-        i18n::select(&self.config.general.language);
-        tip.set_dark(self.config.general.theme != "light");
-        tip.set_font(self.font());
-        Ok(tip)
-    }
-
-    fn show_new_tip(&mut self, tip: Tip) -> Result<(), String> {
-        tip.show().map_err(|e| e.to_string())?;
-        self.tip = Some(tip);
-        self.place_tip();
-        // The final height is known after the first layout.
-        Timer::single_shot(Duration::from_millis(60), || {
-            with(|a| a.place_tip());
-        });
-        Ok(())
-    }
-
-    fn place_tip(&self) {
-        let Some(tip) = &self.tip else { return };
-        let a = &self.config.alerts;
-        let size = tip.window().size();
-        let screen = tip
-            .window()
-            .with_winit_window(|w| w.primary_monitor().or_else(|| w.available_monitors().next()))
-            .flatten();
-        let Some(screen) = screen else { return };
-        let (pos, area) = (screen.position(), screen.size());
-        let x = if a.corner.ends_with("left") {
-            pos.x + a.margin_x
-        } else {
-            pos.x + area.width as i32 - size.width as i32 - a.margin_x
-        };
-        let y = if a.corner.starts_with("bottom") {
-            pos.y + area.height as i32 - size.height as i32 - a.margin_y
-        } else {
-            pos.y + a.margin_y
-        };
-        tip.window().set_position(slint::PhysicalPosition::new(x, y));
-    }
-
-    fn hide_tip(&mut self) {
-        self.tip_timer.stop();
-        if let Some(t) = self.tip.take() {
-            let _ = t.hide();
-        }
     }
 
     // ---- limits ----
@@ -739,6 +568,7 @@ impl App {
 
     fn window_closed(&mut self) {
         self.window = None;
+        self.performance.forget_rows();
         // The parts of the window are freed a moment later.
         Timer::single_shot(Duration::from_secs(1), crate::memory::trim);
         self.apps = vec![];
@@ -797,6 +627,9 @@ impl App {
 
     /// Values that change all the time.
     fn show_live(&mut self) {
+        if self.window.as_ref().is_some_and(|w| w.window().is_minimized()) {
+            return;
+        }
         match self.tab() {
             Some(6) => self.show_process(),
             Some(7) => self.show_performance(),
@@ -1014,6 +847,7 @@ impl App {
         w.set_repeat(a.repeat_minutes as i32);
         w.set_visible_secs(a.visible_secs as i32);
         w.set_snooze(a.snooze_minutes as i32);
+        self.show_silence();
         w.set_corner(CORNERS.iter().position(|x| *x == a.corner).unwrap_or(0) as i32);
         w.set_login_needed(!icons::font_ready());
         w.set_labels((c.panel.labels == Labels::Text) as i32);
@@ -1039,6 +873,10 @@ impl App {
             "repeat" => c.alerts.repeat_minutes = n,
             "visible" => c.alerts.visible_secs = n,
             "snooze" => c.alerts.snooze_minutes = n,
+            "silence" => {
+                let minutes = if on { self.silences().get(v as usize - 1).copied().unwrap_or(0) } else { 0 };
+                return self.silence(minutes);
+            }
             "corner" => c.alerts.corner = CORNERS[(v as usize).min(3)].into(),
             "click" => c.panel.click = if on { Gesture::Open } else { Gesture::Toggle },
             "labels" => c.panel.labels = if on { Labels::Text } else { Labels::Icons },
@@ -1697,6 +1535,41 @@ mod tests {
     }
 
     #[test]
+    fn several_warnings_share_one_window() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::Tip::new().unwrap();
+        w.window().set_size(slint::LogicalSize::new(420.0, 600.0));
+        let note = |title: &str| crate::NoteView { title: title.into(), page_text: "See processes".into(), percent: 85.0, level: 1, ..Default::default() };
+        w.set_silences(model(vec!["1 hour".into(), "4 hours".into()]));
+        w.set_notes(model(vec![note("Memory"), note("Swap")]));
+        let log = Rc::new(Cell_::new(Vec::<String>::new()));
+        let l = log.clone();
+        w.on_dismiss(move |i| l.borrow_mut().push(format!("close {i}")));
+        let l = log.clone();
+        w.on_dismiss_all(move || l.borrow_mut().push("close all".into()));
+        let l = log.clone();
+        w.on_silence(move |i| l.borrow_mut().push(format!("silence {i}")));
+        w.show().unwrap();
+        let press = |name: &str| ElementHandle::find_by_accessible_label(&w, name).next().unwrap_or_else(|| panic!("{name}")).invoke_accessible_default_action();
+        let two = w.get_needed();
+        press("Close Swap");
+        press("Close all");
+        press("Silence…");
+        assert!(w.get_in_use(), "does not disappear while somebody chooses");
+        press("4 hours");
+        assert_eq!(log.take(), ["close 1", "close all", "silence 1"]);
+        let height = |notes: Vec<crate::NoteView>, question| {
+            let w = crate::Tip::new().unwrap();
+            w.set_notes(model(notes));
+            w.set_question(question);
+            w.show().unwrap();
+            w.get_needed()
+        };
+        assert!(height(vec![note("Memory")], false) < two, "smaller with fewer warnings");
+        assert!(height(vec![note("Memory"), note("Swap")], true) > two, "the question before an action fits in as well");
+    }
+
+    #[test]
     fn keyboard_reaches_the_buttons() {
         use slint::platform::{Key, WindowEvent};
         i_slint_backend_testing::init_no_event_loop();
@@ -1748,6 +1621,7 @@ mod tests {
         connect(&w);
         w.set_version("20261229-1100".into());
         w.set_font("Ubuntu Sans".into());
+        w.set_silences(model([30, 60, 120, 240, 480, 1440].map(|m| minutes_text(m).into()).to_vec()));
         w.set_dark(true);
         w.set_summary("Memory is high: 12.5 of 15.6 GB.".into());
         w.set_summary_level(1);
@@ -1833,6 +1707,16 @@ mod tests {
         let processor = charts::view(1, tr("Processor use"), points, charts::Unit::Percent, Some((85.0, 95.0)));
         let points = charts::Points { times: times(864), names: names(&["Read", "Write"]), values: vec![wave(9e6, 8e6, 0.13), wave(4e6, 3e6, 0.21)] };
         let traffic = charts::view(1, tr("Disk traffic"), points, charts::Unit::Speed, None);
+        let save = |name: &str, size: (u32, u32)| {
+            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(size.0, size.1);
+            screen.request_redraw();
+            assert!(screen.draw_if_needed(|r| {
+                r.render(pixels.make_mut_slice(), size.0 as usize);
+            }));
+            let mut file = format!("P6 {} {} 255\n", size.0, size.1).into_bytes();
+            file.extend_from_slice(pixels.as_bytes());
+            std::fs::write(folder.join(format!("{name}.ppm")), file).unwrap();
+        };
         // Page, part of the page, only symbols in the sidebar.
         let pages = [
             ("overview", 0, 0, false), ("overview-collapsed", 0, 0, true), ("performance", 7, 0, false), ("performance-disks", 7, 2, false),
@@ -1866,14 +1750,29 @@ mod tests {
             slint::platform::update_timers_and_animations();
             std::thread::sleep(Duration::from_millis(200));
             slint::platform::update_timers_and_animations();
-            let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(SIZE.0, SIZE.1);
-            screen.request_redraw();
-            assert!(screen.draw_if_needed(|r| {
-                r.render(pixels.make_mut_slice(), SIZE.0 as usize);
-            }));
-            let mut file = format!("P6 {} {} 255\n", SIZE.0, SIZE.1).into_bytes();
-            file.extend_from_slice(pixels.as_bytes());
-            std::fs::write(folder.join(format!("{name}-{theme}.ppm")), file).unwrap();
+            save(&format!("{name}-{theme}"), SIZE);
+        }
+        w.hide().unwrap();
+        let note = |title: &str, detail: &str, apps: &str, page: &str, percent, level| crate::NoteView {
+            title: tr(title).into(), detail: detail.into(), apps: apps.into(), page_text: tr(page).into(), percent, level,
+        };
+        for theme in ["dark", "light"] {
+            let t = crate::Tip::new().unwrap();
+            t.set_dark(theme == "dark");
+            t.set_font("Ubuntu Sans".into());
+            t.set_level(2);
+            t.set_notes(model(vec![
+                note("Memory is almost full", "14.4 of 15.6 GB used", "Google Chrome 4.2 GB, VS Code 2.6 GB, Files 120 MB", "See processes", 92.0, 2),
+                note("Processor is very busy", "7.0 of 8 cores used", "Terminal windows 5.1 cores, VS Code 0.9 cores", "See processes", 88.0, 1),
+                note("Disk space is getting full", "408 of 468 GB used on /", "", "Free space", 87.0, 1),
+            ]));
+            t.show().unwrap();
+            t.window().set_size(slint::PhysicalSize::new(420, 600));
+            slint::platform::update_timers_and_animations();
+            let size = (420, t.get_needed() as u32);
+            t.window().set_size(slint::PhysicalSize::new(size.0, size.1));
+            save(&format!("warning-window-{theme}"), size);
+            t.hide().unwrap();
         }
     }
 

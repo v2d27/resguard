@@ -10,7 +10,7 @@ jobs:
     # The oldest supported Ubuntu, so that the program also runs on newer ones.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: The tag must look like 20261229-1100
         run: '[[ "$GITHUB_REF_NAME" =~ ^[0-9]{8}-[0-9]{4}$ ]]'
       - run: rustup update stable && rustup default stable

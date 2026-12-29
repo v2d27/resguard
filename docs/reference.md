@@ -21,8 +21,18 @@ therefore adds a small GNOME extension (`packaging/gnome-extension`) that sends 
 GNOME loads it at the next login; without it both buttons open the menu. The usage text is drawn by GNOME,
 the window and the warning tooltip by Slint.
 
-The menu opens the most used pages, pauses the warnings, sets how often usage is measured (1 to 60 seconds) and
+The menu opens the most used pages, silences the warnings, sets how often usage is measured (1 to 60 seconds) and
 switches the format.
+
+## Warnings
+
+One small window lists all warnings, the worst first, with current numbers. Each row has a link to the page that helps
+and an × to close it. "Close all" closes the rest. The window goes away by itself, but not under the mouse.
+
+**Silence** stops the warnings, Ubuntu notifications included, for 1 to 24 hours or for a time of your own (Warnings
+page). It is in the window, in the taskbar menu and on the Warnings page, and also holds after a restart
+(`~/.local/state/resguard/silent`). The countdown before an automatic action is always shown, because it is the only
+chance to say no.
 
 ## Performance
 
@@ -136,7 +146,9 @@ a release number is never offered an upgrade. The time of the last check is in `
 
 Without the window: well under 1% of one processor core and about 25 MB of memory; with the Performance page open about
 1% of one core. Apps, processes, services and logs are only examined while their page is open, a warning is due or an
-automatic action is on. Searching for folders runs with the lowest priority.
+automatic action is on. While nothing is near the
+level of an automatic action, processes are only examined every 3 to 15 seconds. The text in the taskbar follows changes
+below 2 points only every 15 seconds, because drawing it costs the desktop more than the measurement. Searching for folders runs with the lowest priority.
 
 Linux counts every file a service has looked at as memory of that service, until somebody else needs it. Resguard gives
 these caches back during and after a search and once a minute. The memory shown for apps and services leaves such caches

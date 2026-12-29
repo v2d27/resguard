@@ -110,11 +110,18 @@ fn heat(t: f64) -> i32 {
     if t >= 95.0 { 2 } else if t >= 85.0 { 1 } else { 0 }
 }
 
+impl Performance {
+    /// 30 days are some megabytes. They are read again when the page opens.
+    pub fn forget_rows(&mut self) {
+        self.rows = vec![];
+    }
+}
+
 impl App {
     /// One step for the charts and the stored history. Runs all the time, so it must stay cheap.
     pub(super) fn measure_vitals(&mut self) {
         let p = &mut self.performance;
-        let v = p.vitals.read(sample::disk("/").percent as f32);
+        let v = p.vitals.read(&self.sampler.stat, &self.sampler.info, sample::disk("/").percent as f32);
         let now = history::now();
         p.live.push_back((now, v));
         while p.live.front().is_some_and(|(t, _)| *t < now - LIVE_SECS) {
@@ -128,7 +135,7 @@ impl App {
             let list = ProcessSampler::default().read(&self.config.processes, self.sampler.mem_total, false);
             p.growth.add(&list);
         }
-        if self.tab() == Some(7) {
+        if self.seen_tab() == Some(7) {
             let (cpu, memory, speed) = self.performance.details.read();
             (self.performance.cpu, self.performance.memory, self.performance.speed) = (cpu, memory, speed);
             if self.performance.part < 2 {

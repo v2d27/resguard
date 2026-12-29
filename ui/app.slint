@@ -11,6 +11,7 @@ import { ActionsPage, EventsList } from "actions.slint";
 import { FoldersPage, UsagePage } from "disk.slint";
 
 export * from "api.slint";
+export { Tip } from "tip.slint";
 
 component NavItem inherits Rectangle {
     in property <string> text;
@@ -83,6 +84,9 @@ export component Dashboard inherits Window {
     in property <int> repeat;
     in property <int> visible-secs;
     in property <int> snooze;
+    // Text while warnings are silent, and the choices.
+    in property <string> silent;
+    in property <[string]> silences;
     in property <int> corner;
     in property <int> click;
     in property <int> labels;
@@ -376,6 +380,16 @@ export component Dashboard inherits Window {
                     SwitchRow { label: @tr("Show warnings"); checked: root.alerts-on; toggled(v) => { Api.option("alerts", v ? 1 : 0); } }
                     SwitchRow { label: @tr("Warning tooltip"); help: @tr("Shown by Resguard, with the heaviest apps."); checked: root.tooltip-on; toggled(v) => { Api.option("tooltip", v ? 1 : 0); } }
                     SwitchRow { label: @tr("Ubuntu notification"); help: @tr("Also kept in the notification list."); checked: root.notification-on; toggled(v) => { Api.option("notification", v ? 1 : 0); } }
+                    if root.silent != "": HorizontalLayout {
+                        spacing: 16px;
+                        VerticalLayout { horizontal-stretch: 1; alignment: center; spacing: 2px; Body { text: @tr("Silence warnings"); font-weight: 500; } Hint { text: root.silent; } }
+                        VerticalLayout { alignment: center; Action { text: @tr("Turn warnings on again"); clicked => { Api.option("silence", 0); } } }
+                    }
+                    if root.silent == "": VerticalLayout {
+                        spacing: 8px;
+                        Body { text: @tr("Silence warnings"); font-weight: 500; }
+                        HorizontalLayout { alignment: start; Choice { options: root.silences; current: -1; chosen(i) => { Api.option("silence", i + 1); } } }
+                    }
                     HorizontalLayout { alignment: start; Action { text: @tr("Show a test warning"); clicked => { Api.test-warning(); } } }
                 }
                 if root.warnings-tab == 0: VerticalLayout { spacing: 24px; for m[i] in root.metrics: Section {
@@ -395,7 +409,7 @@ export component Dashboard inherits Window {
                     NumberRow { label: @tr("Wait before warning"); help: @tr("Short peaks are ignored."); unit: @tr("seconds"); minimum: 0; maximum: 600; value: root.hold; edited(v) => { Api.option("hold", v); } }
                     NumberRow { label: @tr("Warn again after"); unit: @tr("minutes"); minimum: 1; maximum: 1440; value: root.repeat; edited(v) => { Api.option("repeat", v); } }
                     NumberRow { label: @tr("Hide the tooltip after"); unit: @tr("seconds"); minimum: 2; maximum: 600; value: root.visible-secs; edited(v) => { Api.option("visible", v); } }
-                    NumberRow { label: @tr("Pause button"); help: @tr("How long warnings stay quiet."); unit: @tr("minutes"); minimum: 1; maximum: 1440; value: root.snooze; edited(v) => { Api.option("snooze", v); } }
+                    NumberRow { label: @tr("Own choice for silence"); help: @tr("Shown together with the hours."); unit: @tr("minutes"); minimum: 1; maximum: 1440; value: root.snooze; edited(v) => { Api.option("snooze", v); } }
                     ChoiceRow { label: @tr("Tooltip position"); options: [@tr("Top right"), @tr("Top left"), @tr("Bottom right"), @tr("Bottom left")]; current: root.corner; chosen(i) => { Api.option("corner", i); } }
                 }
             }
@@ -537,56 +551,5 @@ export component Dashboard inherits Window {
         x: 62px; y: root.tip-y + 4px; width: label.preferred-width + 20px; height: 28px;
         border-radius: 4px; background: Theme.text;
         label := Text { text: root.tip-text; color: Theme.bg; font-size: 13px; }
-    }
-}
-
-export component Tip inherits Window {
-    title: "Resguard warning";
-    in property <string> font;
-    default-font-family: root.font;
-    in property <bool> dark: true;
-    in property <string> heading;
-    in property <string> detail;
-    in property <string> apps;
-    in property <string> pause-text;
-    in property <string> open-text;
-    in property <int> level: 1;
-    in property <float> percent;
-    callback open;
-    callback pause;
-    callback dismiss;
-    // A question with two answers instead of a warning
-    in property <bool> question;
-    init => { Theme.dark = root.dark; Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
-    changed dark => { Theme.dark = root.dark; Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
-    no-frame: true;
-    always-on-top: true;
-    background: Theme.level(root.level);
-    width: 440px;
-    VerticalLayout {
-        padding: 2px;
-        Rectangle {
-            background: Theme.bg;
-            VerticalLayout {
-                padding: 18px; spacing: 10px;
-                HorizontalLayout {
-                    spacing: 12px;
-                    Text { text: root.heading; color: Theme.level(root.level); font-size: 16px; font-weight: 600; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
-                    Text { text: round(root.percent) + "%"; color: Theme.text; font-size: 24px; font-weight: 600; vertical-alignment: center; }
-                }
-                Rectangle {
-                    height: 6px; background: Theme.trend-fill;
-                    Rectangle { x: 0; width: parent.width * clamp(root.percent, 0, 100) / 100; background: Theme.level(root.level); }
-                }
-                Body { text: root.detail; wrap: word-wrap; }
-                if root.apps != "": Hint { text: root.apps; }
-                HorizontalLayout {
-                    spacing: 10px;
-                    Action { text: root.open-text; primary: true; clicked => { root.open(); } }
-                    Action { text: root.pause-text; clicked => { root.pause(); } }
-                    if !root.question: Action { text: @tr("Close"); clicked => { root.dismiss(); } }
-                }
-            }
-        }
     }
 }

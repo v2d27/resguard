@@ -71,7 +71,7 @@ pub fn is_disk(name: &str) -> bool {
         && std::path::Path::new("/sys/block").join(name).exists()
 }
 
-pub fn parse_disks(text: &str, wanted: impl Fn(&str) -> bool) -> HashMap<String, DiskCounters> {
+pub fn parse_disks(text: &str, mut wanted: impl FnMut(&str) -> bool) -> HashMap<String, DiskCounters> {
     let parse = |l: &str| {
         let f: Vec<&str> = l.split_whitespace().collect();
         let n = |i: usize| f.get(i)?.parse::<u64>().ok();
@@ -88,6 +88,25 @@ pub fn parse_disks(text: &str, wanted: impl Fn(&str) -> bool) -> HashMap<String,
         }))
     };
     text.lines().filter_map(parse).collect()
+}
+
+/// Remembers which devices are real ones, so that `/sys` is not asked about each of them at every measurement.
+#[derive(Default)]
+struct Known(HashMap<String, bool>);
+
+impl Known {
+    fn check(&mut self, name: &str, ask: impl Fn(&str) -> bool) -> bool {
+        if let Some(&k) = self.0.get(name) {
+            return k;
+        }
+        // Containers come and go with new names all the time.
+        if self.0.len() >= 200 {
+            self.0.clear();
+        }
+        let k = ask(name);
+        self.0.insert(name.to_string(), k);
+        k
+    }
 }
 
 pub fn disks() -> HashMap<String, DiskCounters> {
@@ -133,20 +152,22 @@ struct Last {
 #[derive(Default)]
 pub struct Vitals {
     last: Option<Last>,
+    disks: Known,
+    cards: Known,
 }
 
 impl Vitals {
     /// `disk` is the use of the main disk in percent, which the caller knows already.
-    pub fn read(&mut self, disk: f32) -> Values {
-        let stat = read_to_string("/proc/stat").unwrap_or_default();
-        let info = read_to_string("/proc/meminfo").unwrap_or_default();
+    /// `stat` and `info` are `/proc/stat` and `/proc/meminfo`.
+    pub fn read(&mut self, stat: &str, info: &str, disk: f32) -> Values {
         let cpu = stat.lines().next().and_then(cpu_times).unwrap_or_default();
         let mut moved = [0; 4];
-        for d in disks().values() {
+        let text = read_to_string("/proc/diskstats").unwrap_or_default();
+        for d in parse_disks(&text, |n| self.disks.check(n, is_disk)).values() {
             moved[0] += d.read_bytes;
             moved[1] += d.written_bytes;
         }
-        for (_, n) in net().iter().filter(|(name, _)| is_hardware(name)) {
+        for (_, n) in net().iter().filter(|(name, _)| self.cards.check(name, is_hardware)) {
             moved[2] += n.received;
             moved[3] += n.sent;
         }
@@ -161,7 +182,7 @@ impl Vitals {
                 v[READ + i] = moved[i].saturating_sub(l.moved[i]) as f32 / secs;
             }
         }
-        let m = |k| meminfo(&info, k) as f32;
+        let m = |k| meminfo(info, k) as f32;
         let share = |part: f32, whole: f32| if whole > 0.0 { (part / whole * 100.0).clamp(0.0, 100.0) } else { 0.0 };
         let total = m("MemTotal");
         v[MEMORY] = share(total - m("MemAvailable"), total);
@@ -196,11 +217,28 @@ mod tests {
     }
 
     #[test]
+    fn devices_are_asked_once() {
+        let asked = std::cell::Cell::new(0);
+        let ask = |n: &str| {
+            asked.set(asked.get() + 1);
+            n == "sda"
+        };
+        let mut k = Known::default();
+        assert!(k.check("sda", ask) && k.check("sda", ask) && !k.check("sda1", ask) && !k.check("sda1", ask));
+        assert_eq!(asked.get(), 2);
+        for i in 0..1000 {
+            k.check(&format!("veth{i}"), ask);
+        }
+        assert!(k.0.len() <= 200, "does not grow for ever");
+    }
+
+    #[test]
     fn this_computer_has_sensible_values() {
         let mut v = Vitals::default();
-        v.read(5.0);
+        let text = |n: &str| read_to_string(format!("/proc/{n}")).unwrap();
+        v.read(&text("stat"), &text("meminfo"), 5.0);
         std::thread::sleep(std::time::Duration::from_millis(100));
-        let r = v.read(5.0);
+        let r = v.read(&text("stat"), &text("meminfo"), 5.0);
         assert!(r[..=DISK].iter().all(|x| (0.0..=100.0).contains(x)), "{r:?}");
         assert!(r[MEMORY] > 0.0 && r[DISK] == 5.0);
     }

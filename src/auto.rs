@@ -77,8 +77,16 @@ pub fn target<'a>(r: &ActionRule, c: &Actions, t: &Totals, list: &'a [Process], 
 
 impl Engine {
     /// Whether the list of processes is needed for the next step.
-    pub fn needs_processes(&self, c: &Actions, t: &Totals) -> bool {
-        c.rules.iter().any(|r| r.enabled && (is_about_process(r.when) || whole(r.when, t) >= r.percent))
+    /// `old`: the last list is older than `every`.
+    pub fn needs_processes(&self, c: &Actions, t: &Totals, old: bool) -> bool {
+        c.rules.iter().any(|r| r.enabled && if is_about_process(r.when) { old } else { whole(r.when, t) >= r.percent })
+    }
+
+    /// Time between two looks at all processes for rules about a single one. Often while one is over its level,
+    /// otherwise a part of the time that the rule waits anyway.
+    pub fn every(&self, c: &Actions) -> Duration {
+        let shortest = c.rules.iter().filter(|r| r.enabled && is_about_process(r.when)).map(|r| r.for_secs / 4).min();
+        Duration::from_secs(if self.since.is_empty() { shortest.unwrap_or(3).clamp(3, 15) } else { 3 })
     }
 
     pub fn step(&mut self, now: Instant, c: &Actions, t: &Totals, list: &[Process], name: &dyn Fn(&Process) -> String) -> Option<Choice> {
@@ -152,6 +160,18 @@ mod tests {
     const NAME: &dyn Fn(&Process) -> String = &|p| p.name.clone();
 
     #[test]
+    fn looks_at_processes_less_often_while_nothing_is_high() {
+        let c = Actions { rules: vec![rule(When::ProcessMemory, 50.0, 40)], ..Actions::default() };
+        let mut e = Engine::default();
+        assert_eq!(e.every(&c).as_secs(), 10);
+        assert!(!e.needs_processes(&c, &totals(10.0), false) && e.needs_processes(&c, &totals(10.0), true));
+        e.step(Instant::now(), &c, &totals(10.0), &[p(1, "big", 60.0)], NAME);
+        assert_eq!(e.every(&c).as_secs(), 3, "often while one is over the level");
+        let slow = Actions { rules: vec![rule(When::ProcessProcessor, 70.0, 600)], ..Actions::default() };
+        assert_eq!(Engine::default().every(&slow).as_secs(), 15);
+    }
+
+    #[test]
     fn ends_the_heaviest_only_when_usage_stays_high() {
         let c = Actions { rules: vec![rule(When::Memory, 90.0, 20)], never: vec!["code*".into()], ..Actions::default() };
         let mut list = vec![p(1, "small", 5.0), p(2, "code", 40.0), p(3, "node", 20.0), p(4, "gnome-shell", 50.0), p(5, "root's", 60.0)];
@@ -160,7 +180,7 @@ mod tests {
         let t0 = Instant::now();
         let at = |s| t0 + Duration::from_secs(s);
         let mut e = Engine::default();
-        assert!(!e.needs_processes(&c, &totals(89.0)) && e.needs_processes(&c, &totals(95.0)));
+        assert!(!e.needs_processes(&c, &totals(89.0), true) && e.needs_processes(&c, &totals(95.0), false));
         assert_eq!(e.step(at(0), &c, &totals(95.0), &list, NAME), None);
         assert_eq!(e.step(at(10), &c, &totals(80.0), &list, NAME), None, "a drop starts the time again");
         assert_eq!(e.step(at(20), &c, &totals(95.0), &list, NAME), None);

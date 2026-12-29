@@ -41,6 +41,9 @@ pub struct Sampler {
     pub cores: f64,
     pub mem_total: u64,
     pub swap_total: u64,
+    /// Texts of the last measurement, for everything else that needs them.
+    pub stat: String,
+    pub info: String,
 }
 
 impl Sampler {
@@ -52,6 +55,8 @@ impl Sampler {
             cores: core_count(&stat) as f64,
             mem_total: mem_field(&info, "MemTotal"),
             swap_total: mem_field(&info, "SwapTotal"),
+            stat,
+            info,
         }
     }
 
@@ -65,7 +70,7 @@ impl Sampler {
             _ => 0.0,
         };
         self.last_cpu = now;
-        metrics
+        let readings = metrics
             .iter()
             .map(|m| match m.kind {
                 Kind::Cpu => Reading::of(cpu * self.cores, self.cores),
@@ -83,7 +88,9 @@ impl Sampler {
                     Reading::of(pressure_avg10(&text), 100.0)
                 }
             })
-            .collect()
+            .collect();
+        (self.stat, self.info) = (stat, info);
+        readings
     }
 }
 

@@ -11,6 +11,7 @@ end or limit what takes too much, and clean up what developer tools leave behind
 | ![Performance, dark](docs/images/performance-dark.png) | ![Performance, light](docs/images/performance-light.png) |
 | ![Processes, dark](docs/images/processes-dark.png) | ![Processes, light](docs/images/processes-light.png) |
 | ![Developer folders, dark](docs/images/developer-folders-dark.png) | ![Developer folders, light](docs/images/developer-folders-light.png) |
+| ![Warnings, dark](docs/images/warning-window-dark.png) | ![Warnings, light](docs/images/warning-window-light.png) |
 | ![Automatic actions, dark](docs/images/actions-dark.png) | ![Automatic actions, light](docs/images/actions-light.png) |
 
 The pictures of the window show made-up data.
