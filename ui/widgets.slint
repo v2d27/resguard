@@ -1,6 +1,6 @@
 import { ScrollView, Slider, SpinBox } from "std-widgets.slint";
 import { Theme, Body, Hint, Strong, Title, Line, Press, Action, Toggle, Choice } from "theme.slint";
-import { Fact, ProcessView, Table } from "api.slint";
+import { Fact, ProcessView, SortView, Table } from "api.slint";
 
 export component Page inherits Rectangle {
     in property <string> heading;
@@ -22,13 +22,40 @@ export component Page inherits Rectangle {
 }
 
 // Heading of a table; the widths are the ones of the rows.
+// A click sorts by this column, another one turns the order around.
+export component HeadCell inherits Rectangle {
+    in property <string> text;
+    in property <int> column;
+    in property <SortView> sort;
+    in property <bool> at-end: true;
+    callback clicked;
+    property <bool> active: root.sort.column == root.column;
+    accessible-role: button;
+    accessible-label: @tr("Sort by {}", root.text);
+    accessible-value: root.active ? (root.sort.up ? "↑" : "↓") : "";
+    accessible-action-default => { root.clicked(); }
+    Text {
+        width: 100%; height: 100%;
+        text: root.text + (root.active ? (root.sort.up ? " ↑" : " ↓") : "");
+        font-size: 13px; font-weight: root.active ? 600 : 400; color: root.active || press.has-hover ? Theme.text : Theme.soft;
+        horizontal-alignment: root.at-end ? TextHorizontalAlignment.right : TextHorizontalAlignment.left; vertical-alignment: center; overflow: elide;
+    }
+    press := Press { clicked => { root.clicked(); } }
+}
+
 export component TableHead inherits HorizontalLayout {
     in property <string> name;
+    in property <SortView> sort;
     in property <length> action-width: 110px;
+    // Room for something without a heading after the duration.
+    in property <length> gap;
+    callback by(int);
     spacing: 14px; height: 24px;
-    Hint { text: root.name; horizontal-stretch: 1; vertical-alignment: center; }
-    Hint { text: @tr("Memory"); width: 90px; horizontal-alignment: right; vertical-alignment: center; }
-    Hint { text: @tr("Processor"); width: 80px; horizontal-alignment: right; vertical-alignment: center; }
+    HeadCell { horizontal-stretch: 1; text: root.name; column: 0; sort: root.sort; at-end: false; clicked => { root.by(0); } }
+    HeadCell { width: 96px; text: @tr("Duration"); column: 1; sort: root.sort; clicked => { root.by(1); } }
+    if root.gap > 0px: Rectangle { width: root.gap; }
+    HeadCell { width: 90px; text: @tr("Memory"); column: 2; sort: root.sort; clicked => { root.by(2); } }
+    HeadCell { width: 80px; text: @tr("Processor"); column: 3; sort: root.sort; clicked => { root.by(3); } }
     Rectangle { width: root.action-width; }
 }
 
@@ -170,6 +197,7 @@ export component ProcessRow inherits HorizontalLayout {
     }
         Press { clicked => { root.open(); } }
     }
+    Body { text: root.p.duration; width: 96px; horizontal-alignment: right; overflow: elide; }
     Body { text: root.p.memory; width: 90px; horizontal-alignment: right; }
     Body { text: root.p.cpu; width: 80px; horizontal-alignment: right; }
     VerticalLayout {

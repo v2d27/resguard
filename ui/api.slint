@@ -8,7 +8,9 @@ export struct MetricView {
 }
 // One warning in the small window.
 export struct NoteView { title: string, detail: string, apps: string, page-text: string, percent: float, level: int }
-export struct AppView { name: string, memory: string, cpu: string, share: float, closable: bool }
+// 0 name, 1 duration, 2 memory, 3 processor, -1 the usual order; up: smallest first
+export struct SortView { column: int, up: bool }
+export struct AppView { name: string, duration: string, memory: string, cpu: string, share: float, closable: bool }
 export struct RuleView {
     name: string, help: string, enabled: bool,
     cpu: float, soft: float, hard: float, swap: float, priority: float,
@@ -19,7 +21,7 @@ export struct SettingView {
 export struct CleanView { name: string, help: string, size: string, state: string, busy: bool }
 
 export struct ProcessView {
-    pid: int, name: string, detail: string, memory: string, cpu: string, reason: string,
+    pid: int, name: string, detail: string, duration: string, memory: string, cpu: string, reason: string,
     // 0 running, 1 asked to end, 2 did not react
     state: int, protected: bool,
     // Steps to the right in the tree
@@ -41,7 +43,7 @@ export struct VolumeView { name: string, detail: string, value: string, percent:
 export struct Cells { a: string, b: string, c: string, d: string }
 export struct Table { heading: string, help: string, head: Cells, rows: [Cells] }
 export struct ServiceView {
-    name: string, about: string, user: bool, state: string, level: int, memory: string, cpu: string, at-start: string,
+    name: string, about: string, user: bool, state: string, level: int, duration: string, memory: string, cpu: string, at-start: string,
     running: bool, enabled: bool, can-enable: bool, can-reload: bool, protected: bool,
 }
 export struct LogView { time: string, level: int, level-text: string, source: string, message: string, count: string }
@@ -60,7 +62,8 @@ export struct UsageRow { name: string, path: string, size: string, share: float,
 export global Api {
     callback end-process(int, bool);
     callback find-process(string);
-    callback sort-processes(int);
+    // table (0 apps, 1 processes, 2 services), column
+    callback sort(int, int);
     callback choose-format(int);
     callback close-app(string);
     callback rule-enable(int, bool);
@@ -140,6 +143,9 @@ export global Api {
 // What the newer pages show.
 export global Live {
     in property <[Fact]> computer;
+    in property <SortView> sort-apps: { column: 2 };
+    in property <SortView> sort-processes: { column: 2 };
+    in property <SortView> sort-services: { column: -1 };
     in property <int> failed-services;
     in property <int> warnings-now;
 

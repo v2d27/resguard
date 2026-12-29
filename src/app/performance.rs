@@ -1,7 +1,7 @@
 //! Overview facts and the Performance page.
 
 use super::charts::{self, GAP, Points, Unit};
-use super::{App, duration, model, post, update_model};
+use super::{App, duration, model, post, short_duration, update_model};
 use crate::config::Kind;
 use crate::hardware::{self as hw, Computer, Cpu, Details, DiskSpeed, Drive, Interface, Memory, Socket, Volume};
 use crate::history::{self, History, Row, state_dir};
@@ -339,10 +339,10 @@ impl App {
         list.sort_by(|a, b| if cpu { b.cores.total_cmp(&a.cores) } else { b.memory.cmp(&a.memory) });
         let rows = list.into_iter().take(5).map(|p| {
             let value = if cpu { format!("{:.0}%", p.cores / self.sampler.cores * 100.0) } else { size(p.memory as f64) };
-            cells(processes::full_name(p), processes::part_of(p.id.pid, &self.config.general.app_names).map(|n| tr(&n)).unwrap_or_default(), p.id.pid.to_string(), value)
+            cells(format!("{} ({})", processes::full_name(p), p.id.pid), processes::part_of(p.id.pid, &self.config.general.app_names).map(|n| tr(&n)).unwrap_or_default(), short_duration(p.age_secs), value)
         });
         table(if cpu { "My processes that use the most processor time" } else { "My processes that use the most memory" }, "",
-            ["Process", "App", "PID", if cpu { "Processor" } else { "Memory" }], rows.collect())
+            ["Process", "App", "Duration", if cpu { "Processor" } else { "Memory" }], rows.collect())
     }
 
     fn volume_views(&self) -> Vec<VolumeView> {

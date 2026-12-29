@@ -60,6 +60,8 @@ pub struct Unit {
     pub name: String,
     pub dir: PathBuf,
     pub user: bool,
+    /// Another one when the unit was started again under the same name.
+    pub inode: u64,
 }
 
 fn walk(dir: &Path, user: bool, slices: bool, out: &mut Vec<Unit>) {
@@ -72,7 +74,7 @@ fn walk(dir: &Path, user: bool, slices: bool, out: &mut Vec<Unit>) {
         let leaf = name.ends_with(".scope") || name.ends_with(".service");
         let slice = name.ends_with(".slice");
         if leaf || (slice && slices) {
-            out.push(Unit { name, dir: e.path(), user });
+            out.push(Unit { name, dir: e.path(), user, inode: std::os::unix::fs::DirEntryExt::ino(&e) });
         }
         if slice {
             walk(&e.path(), user, slices, out);
@@ -156,10 +158,25 @@ pub struct App {
     pub memory: u64,
     /// Used CPU cores.
     pub cores: f64,
+    /// Since the first of its processes was started.
+    pub age_secs: Option<f64>,
+}
+
+/// Start of the oldest process in a unit, in seconds after the start of the computer.
+fn started(dir: &Path) -> Option<f64> {
+    let procs = read_to_string(dir.join("cgroup.procs")).unwrap_or_default();
+    let own = procs.lines().filter_map(|p| crate::processes::start_secs(p.parse().ok()?)).reduce(f64::min);
+    // Some services keep their processes in groups below their own.
+    own.or_else(|| {
+        let below = read_dir(dir).ok()?.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
+        below.filter_map(|e| started(&e.path())).reduce(f64::min)
+    })
 }
 
 #[derive(Default)]
 pub struct AppSampler {
+    /// Start of every unit by its inode. It never changes, so each unit is asked once.
+    started: HashMap<u64, f64>,
     last: HashMap<PathBuf, u64>,
     at: Option<Instant>,
 }
@@ -172,6 +189,8 @@ impl AppSampler {
         walk(Path::new("/sys/fs/cgroup/system.slice"), false, false, &mut units);
         let now = Instant::now();
         let secs = self.at.map(|t| now.duration_since(t).as_secs_f64()).unwrap_or(0.0);
+        let uptime = crate::hardware::uptime();
+        let mut starts = HashMap::with_capacity(self.started.len());
         let mut seen = HashMap::new();
         let mut apps: BTreeMap<(String, bool), App> = BTreeMap::new();
         for u in units {
@@ -195,12 +214,19 @@ impl AppSampler {
                 user: u.user,
                 memory: 0,
                 cores: 0.0,
+                age_secs: None,
             });
             app.memory += memory(&u.dir);
             app.cores += cores;
+            if let Some(start) = self.started.get(&u.inode).copied().or_else(|| started(&u.dir)) {
+                starts.insert(u.inode, start);
+                // The oldest one counts when an app has several units.
+                app.age_secs = Some(app.age_secs.unwrap_or(0.0).max(uptime - start));
+            }
             app.units.push(u.name);
         }
         self.last = seen;
+        self.started = starts;
         self.at = Some(now);
         let mut v: Vec<App> = apps.into_values().collect();
         v.sort_by_key(|a| std::cmp::Reverse(a.memory));
@@ -233,6 +259,18 @@ mod tests {
         assert_eq!(friendly("app-gnome-org.gnome.Nautilus-123.scope", &[]), "Nautilus");
         assert_eq!(friendly("clamav-daemon.service", &[]), "clamav-daemon");
         assert_eq!(friendly("docker.service", &[]), "docker");
+    }
+
+    #[test]
+    fn apps_know_how_long_they_run() {
+        let mut s = AppSampler::default();
+        let (first, uptime) = (s.read(&[]), crate::hardware::uptime());
+        // Nothing to see on a computer without systemd.
+        assert!(first.iter().filter_map(|a| a.age_secs).all(|t| (0.0..=uptime + 1.0).contains(&t)));
+        let known = s.started.len();
+        assert_eq!(first.iter().any(|a| a.age_secs.is_some()), known > 0);
+        s.read(&[]);
+        assert!(s.started.len() <= known + 5, "gone units are forgotten");
     }
 
     #[test]

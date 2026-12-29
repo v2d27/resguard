@@ -366,9 +366,6 @@ msgstr "Tốt"
 msgid "High"
 msgstr "Cao"
 
-msgid "{}, running for {}, PID {}"
-msgstr "{}, đã chạy {}, PID {}"
-
 msgid "Uses the processor the most now"
 msgstr "Đang dùng bộ xử lý nhiều nhất"
 
@@ -1901,3 +1898,18 @@ msgstr "GPL-3.0: tự do sử dụng, sửa đổi và chia sẻ"
 
 msgid "Open"
 msgstr "Mở"
+
+msgid "Duration"
+msgstr "Đã chạy"
+
+msgid "< 1 min"
+msgstr "< 1 phút"
+
+msgid "Sort by {}"
+msgstr "Sắp xếp theo {}"
+
+msgid "Service"
+msgstr "Dịch vụ"
+
+msgid "Apps"
+msgstr "Ứng dụng"

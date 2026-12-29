@@ -79,7 +79,6 @@ export component Dashboard inherits Window {
     in property <int> language;
     in property <[ProcessView]> suggested;
     in property <[ProcessView]> processes;
-    in property <int> process-sort;
     in-out property <int> confirm-end: -1;
     in property <int> hold;
     in property <int> repeat;
@@ -231,15 +230,16 @@ export component Dashboard inherits Window {
                 }
                 VerticalLayout {
                     spacing: 4px;
-                    Strong { text: @tr("Apps using the most memory"); }
-                    TableHead { name: @tr("App"); }
+                    Strong { text: Live.sort-apps.column == 2 && !Live.sort-apps.up ? @tr("Apps using the most memory") : @tr("Apps"); }
+                    TableHead { name: @tr("App"); gap: 80px; sort: Live.sort-apps; by(c) => { Api.sort(0, c); } }
                     for a in root.apps: VerticalLayout {
                         Line { }
                         HorizontalLayout {
                             spacing: 14px; height: 38px;
-                            Body { text: a.name; horizontal-stretch: 1; overflow: elide; }
+                            Body { text: a.name; horizontal-stretch: 1; overflow: elide; min-width: 0px; }
+                            Body { text: a.duration; width: 96px; horizontal-alignment: right; overflow: elide; }
                             VerticalLayout {
-                                alignment: center; width: 140px;
+                                alignment: center; width: 80px;
                                 Rectangle {
                                     height: 6px; background: Theme.trend-fill;
                                     Rectangle { x: 0; width: parent.width * clamp(a.share, 0, 100) / 100; background: Theme.trend; }
@@ -306,9 +306,15 @@ export component Dashboard inherits Window {
                         spacing: 12px;
                         Hint { text: Live.process-count; vertical-alignment: center; horizontal-stretch: 1; }
                         VerticalLayout { alignment: center; LineEdit { width: 200px; height: 32px; placeholder-text: @tr("Find by name"); edited(t) => { Api.find-process(t); } } }
-                        Choice { options: [@tr("Memory"), @tr("Processor")]; current: root.process-sort; chosen(i) => { Api.sort-processes(i); } }
+                        Choice {
+                            property <int> column: Live.sort-processes.column;
+                            options: [@tr("Memory"), @tr("Processor"), @tr("Duration")];
+                            current: self.column == 2 ? 0 : self.column == 3 ? 1 : self.column == 1 ? 2 : -1;
+                            // The direction is turned around in the heading of the table.
+                            chosen(i) => { if (i != self.current) { Api.sort(1, i == 0 ? 2 : i == 1 ? 3 : 1); } }
+                        }
                     }
-                    TableHead { name: @tr("Process"); action-width: 130px; }
+                    TableHead { name: @tr("Process"); action-width: 130px; sort: Live.sort-processes; by(c) => { Api.sort(1, c); } }
                     for p in root.processes: VerticalLayout {
                         spacing: 8px;
                         Line { }

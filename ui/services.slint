@@ -1,7 +1,7 @@
 import { ListView, LineEdit } from "std-widgets.slint";
 import { Theme, Body, Hint, Strong, Title, Line, Press, Action, Choice, Tabs, Back } from "theme.slint";
 import { Api, Live, ServiceView } from "api.slint";
-import { Facts, Paper } from "widgets.slint";
+import { Facts, Paper, HeadCell } from "widgets.slint";
 
 component ServiceRow inherits Rectangle {
     in property <ServiceView> s;
@@ -19,8 +19,9 @@ component ServiceRow inherits Rectangle {
             Body { text: root.s.name; font-weight: 500; overflow: elide; }
             Hint { text: root.s.about; overflow: elide; wrap: no-wrap; }
         }
-        Body { text: root.s.state; width: 110px; color: root.s.level > 0 ? Theme.level(root.s.level) : root.s.running ? Theme.text : Theme.soft; font-weight: root.s.level > 0 ? 600 : 400; }
-        Body { text: root.s.at-start; width: 100px; color: Theme.soft; }
+        Body { text: root.s.state; width: 100px; color: root.s.level > 0 ? Theme.level(root.s.level) : root.s.running ? Theme.text : Theme.soft; font-weight: root.s.level > 0 ? 600 : 400; }
+        Body { text: root.s.at-start; width: 90px; color: Theme.soft; overflow: elide; }
+        Body { text: root.s.duration; width: 96px; horizontal-alignment: right; overflow: elide; }
         Body { text: root.s.memory; width: 80px; horizontal-alignment: right; }
     }
     press := Press { clicked => { root.clicked(); } }
@@ -38,7 +39,7 @@ export component ServicesPage inherits Rectangle {
         VerticalLayout {
             spacing: 4px;
             Title { text: @tr("Services"); }
-            Hint { text: @tr("Programs that run in the background without a window."); font-size: 14px; }
+            Hint { text: @tr("Programs that run in the background without a window.") + "  " + (Live.services-loading ? @tr("Loading…") : Live.services-count); font-size: 14px; }
         }
         HorizontalLayout {
             spacing: 12px; padding-right: 14px;
@@ -48,10 +49,11 @@ export component ServicesPage inherits Rectangle {
         }
         HorizontalLayout {
             spacing: 14px; padding-right: 14px; height: 22px;
-            Hint { text: Live.services-loading ? @tr("Loading…") : Live.services-count; horizontal-stretch: 1; vertical-alignment: center; }
-            Hint { text: @tr("State"); width: 110px; vertical-alignment: center; }
-            Hint { text: @tr("At start"); width: 100px; vertical-alignment: center; }
-            Hint { text: @tr("Memory"); width: 80px; horizontal-alignment: right; vertical-alignment: center; }
+            HeadCell { horizontal-stretch: 1; text: @tr("Service"); column: 0; sort: Live.sort-services; at-end: false; clicked => { Api.sort(2, 0); } }
+            Hint { text: @tr("State"); width: 100px; vertical-alignment: center; }
+            Hint { text: @tr("At start"); width: 90px; vertical-alignment: center; }
+            HeadCell { width: 96px; text: @tr("Duration"); column: 1; sort: Live.sort-services; clicked => { Api.sort(2, 1); } }
+            HeadCell { width: 80px; text: @tr("Memory"); column: 2; sort: Live.sort-services; clicked => { Api.sort(2, 2); } }
         }
         ListView {
             vertical-stretch: 1;

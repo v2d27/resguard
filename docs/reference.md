@@ -62,6 +62,10 @@ terminal command. While memory or the processor is over its warning level, the b
 "End" asks the process to stop; when it does not react within 5 seconds the button changes to "Force to end".
 Processes that the desktop needs are protected. Processes of other users can be seen, but not changed.
 
+**Duration** is the time since the start. The apps on the Overview page and the services have the same column; an app counts
+from the start of its oldest part. Click a heading to sort by it, and again to turn the order around: ↓ is the largest or
+longest first. The order stays until Resguard is started again.
+
 Click a name for the details: open files, connections, a chart, and controls to pause it, send a signal, lower its
 priority or give it fewer processor cores. Of its environment only the names are shown, because the values are often
 passwords.

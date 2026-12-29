@@ -73,6 +73,11 @@ fn stat(pid: i32) -> Option<Stat> {
     parse_stat(&read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
+/// Start of a process in seconds after the start of the computer.
+pub fn start_secs(pid: i32) -> Option<f64> {
+    Some(stat(pid)?.start as f64 / constant(libc::_SC_CLK_TCK) as f64)
+}
+
 fn constant(name: libc::c_int) -> u64 {
     // SAFETY: sysconf only reads a system constant.
     unsafe { libc::sysconf(name) }.max(1) as u64

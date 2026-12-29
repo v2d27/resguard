@@ -32,7 +32,8 @@ done
 cat > "$tmp/bin/systemctl" <<'SH'
 #!/bin/bash
 echo "$*" >> "$HOME/systemctl.log"
-case "$1 $2" in "--system show" | "--system --no-pager" | "--system cat") exec /usr/bin/systemctl "$@" ;; esac
+case "$1 $2" in "--system show" | "--system --no-pager" | "--system cat") exec /usr/bin/systemctl "$@" ;;
+  "--user show") exit 0 ;; esac  # This session has no services of its own.
 exit 1
 SH
 chmod +x "$tmp/bin/"*

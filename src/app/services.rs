@@ -1,13 +1,14 @@
 //! The Services page.
 
 use super::performance::fact;
-use super::{App, duration, first_line, post, update_model};
+use super::sorting::Column;
+use super::{App, duration, first_line, post, short_duration, update_model};
 use crate::events::What;
 use crate::history::{clock, date, now};
 use crate::i18n::{tr, trf};
 use crate::sample::size;
 use crate::services::{self, Service};
-use crate::{Api, Dashboard, Live, ServiceView, hardware, logs};
+use crate::{Api, Dashboard, Live, ServiceView, logs};
 use slint::ComponentHandle;
 use std::time::Instant;
 
@@ -21,10 +22,6 @@ pub struct Services {
     open: Option<(String, bool)>,
     part: i32,
     busy: bool,
-}
-
-fn running(s: &Service) -> bool {
-    !matches!(s.state.as_str(), "inactive" | "failed")
 }
 
 impl App {
@@ -43,7 +40,7 @@ impl App {
                 match r {
                     Ok(list) => {
                         let bad = list.iter().filter(|s| s.state == "failed").count();
-                        a.performance.services = Some((list.iter().filter(|s| running(s)).count(), bad));
+                        a.performance.services = Some((list.iter().filter(|s| s.is_running()).count(), bad));
                         a.services.list = list;
                     }
                     Err(e) => a.say(first_line(&e), true),
@@ -70,6 +67,7 @@ impl App {
             level: if s.state == "failed" { 2 } else { starting as i32 },
             memory: s.memory.map(|m| size(m as f64)).unwrap_or_default().into(),
             cpu: s.cpu_secs.map(|c| format!("{c:.0} s")).unwrap_or_default().into(),
+            duration: s.running_secs(now()).map(short_duration).unwrap_or_default().into(),
             at_start: match s.at_start.as_str() {
                 "enabled" | "enabled-runtime" => tr("Yes"),
                 "disabled" => tr("No"),
@@ -77,7 +75,7 @@ impl App {
                 _ => tr("When needed"),
             }
             .into(),
-            running: running(s),
+            running: s.is_running(),
             enabled: s.at_start == "enabled",
             can_enable: matches!(s.at_start.as_str(), "enabled" | "disabled"),
             can_reload: s.can_reload,
@@ -90,12 +88,19 @@ impl App {
         let live = w.global::<Live>();
         let s = &self.services;
         let (state, owner, find) = (s.filter.0, s.filter.1, s.filter.2.to_lowercase());
-        let views: Vec<ServiceView> = s.list.iter()
-            .filter(|s| match state { 1 => running(s), 2 => s.state == "failed", 3 => s.state == "inactive", _ => true })
+        let mut list: Vec<&Service> = s.list.iter()
+            .filter(|s| match state { 1 => s.is_running(), 2 => s.state == "failed", 3 => s.state == "inactive", _ => true })
             .filter(|s| owner == 0 || s.user)
             .filter(|s| find.is_empty() || s.name.to_lowercase().contains(&find) || s.about.to_lowercase().contains(&find))
-            .map(|s| self.service_view(s))
             .collect();
+        let (order, time) = (self.orders.services, now());
+        match order.column {
+            Column::Name => list.sort_by(|a, b| order.texts(&a.name, &b.name)),
+            Column::Duration => list.sort_by(|a, b| order.numbers(a.running_secs(time), b.running_secs(time))),
+            Column::Memory => list.sort_by(|a, b| order.numbers(a.memory.map(|m| m as f64), b.memory.map(|m| m as f64))),
+            Column::Usual | Column::Processor => {}
+        }
+        let views: Vec<ServiceView> = list.into_iter().map(|s| self.service_view(s)).collect();
         live.set_services_loading(s.list.is_empty());
         live.set_services_count(trf("{} of {} services", &[&views.len().to_string(), &s.list.len().to_string()]).into());
         update_model(&live.get_services(), views, |m| live.set_services(m));
@@ -110,8 +115,6 @@ impl App {
     fn show_service(&self) {
         let (Some(w), Some(s)) = (&self.window, self.opened_service()) else { return };
         let live = w.global::<Live>();
-        let since = hardware::uptime() - s.since;
-        let started = now() - since as i64;
         let facts = vec![
             fact("State", format!("{} ({})", self.service_view(s).state, s.detail)),
             fact("Belongs to", if s.user { tr("Me") } else { tr("The computer") }),
@@ -119,8 +122,8 @@ impl App {
             fact("Memory", s.memory.map_or("-".into(), |m| size(m as f64))),
             fact("Processor time", s.cpu_secs.map_or("-".into(), |c| format!("{c:.1} s"))),
             fact("Main process", if s.pid > 0 { s.pid.to_string() } else { "-".into() }),
-            fact("Running for", if running(s) && s.since > 0.0 { format!("{} ({} {})", duration(since), date(started), clock(started)) } else { "-".into() }),
-            fact("Time to start", if s.since > 0.0 { format!("{:.2} s", s.start_secs) } else { "-".into() }),
+            fact("Running for", s.running_secs(now()).map_or("-".into(), |t| format!("{} ({} {})", duration(t), date(s.started), clock(s.started)))),
+            fact("Time to start", if s.started > 0 { format!("{:.2} s", s.start_secs) } else { "-".into() }),
             fact("Started again by itself", trf("{} times", &[&s.restarts.to_string()])),
         ];
         live.set_service(self.service_view(s));

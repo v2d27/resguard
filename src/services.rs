@@ -16,8 +16,8 @@ pub struct Service {
     pub memory: Option<u64>,
     pub cpu_secs: Option<f64>,
     pub restarts: u32,
-    /// Seconds after the start of the computer.
-    pub since: f64,
+    /// Seconds since 1970, also right after the computer has slept. 0: never.
+    pub started: i64,
     pub start_secs: f64,
     pub result: String,
     pub pid: i32,
@@ -25,7 +25,7 @@ pub struct Service {
 }
 
 const FIELDS: &str = "Id,Description,LoadState,ActiveState,SubState,UnitFileState,MemoryCurrent,CPUUsageNSec,NRestarts,\
-ActiveEnterTimestampMonotonic,InactiveExitTimestampMonotonic,Result,MainPID,CanReload,ControlGroup";
+ActiveEnterTimestamp,ActiveEnterTimestampMonotonic,InactiveExitTimestampMonotonic,Result,MainPID,CanReload,ControlGroup";
 
 fn parse(text: &str, user: bool) -> Vec<Service> {
     let block = |b: &str| {
@@ -49,7 +49,7 @@ fn parse(text: &str, user: bool) -> Vec<Service> {
             }),
             cpu_secs: number("CPUUsageNSec").map(|n| n as f64 / 1e9),
             restarts: number("NRestarts").unwrap_or(0) as u32,
-            since: entered as f64 / 1e6,
+            started: get("ActiveEnterTimestamp").strip_prefix('@').and_then(|t| t.parse().ok()).unwrap_or(0),
             start_secs: entered.saturating_sub(left) as f64 / 1e6,
             result: get("Result").into(),
             pid: number("MainPID").unwrap_or(0) as i32,
@@ -63,11 +63,22 @@ fn scope(user: bool) -> &'static str {
     if user { "--user" } else { "--system" }
 }
 
+impl Service {
+    pub fn is_running(&self) -> bool {
+        !matches!(self.state.as_str(), "inactive" | "failed")
+    }
+
+    /// Nothing for a service that has done its work and ended, or is still starting: then the time is from its last run.
+    pub fn running_secs(&self, now: i64) -> Option<f64> {
+        (!matches!(self.state.as_str(), "inactive" | "failed" | "activating") && self.detail != "exited" && self.started > 0).then(|| (now - self.started).max(0) as f64)
+    }
+}
+
 /// Failed ones first, then running ones, by name.
 pub fn list() -> Result<Vec<Service>, String> {
     let mut v = vec![];
     for user in [false, true] {
-        v.extend(parse(&run("systemctl", &[scope(user), "show", "*.service", "--all", "-p", FIELDS])?, user));
+        v.extend(parse(&run("systemctl", &[scope(user), "show", "*.service", "--all", "--timestamp=unix", "-p", FIELDS])?, user));
     }
     let rank = |s: &Service| match s.state.as_str() { "failed" => 0, "inactive" => 2, _ => 1 };
     v.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
@@ -116,14 +127,19 @@ mod tests {
     #[test]
     fn reads_systemd_blocks() {
         let text = "Id=a.service\nDescription=A = b\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\n\
-            MemoryCurrent=1048576\nCPUUsageNSec=1500000000\nNRestarts=2\nActiveEnterTimestampMonotonic=5000000\n\
+            MemoryCurrent=1048576\nCPUUsageNSec=1500000000\nNRestarts=2\nActiveEnterTimestamp=@1000\nActiveEnterTimestampMonotonic=5000000\n\
             InactiveExitTimestampMonotonic=4000000\nMainPID=7\nCanReload=yes\n\n\
             Id=gone.service\nLoadState=not-found\n\n\
             Id=b.service\nLoadState=loaded\nActiveState=failed\nMemoryCurrent=[not set]\nCPUUsageNSec=18446744073709551615\n";
         let v = parse(text, false);
         assert_eq!(v.len(), 2);
         assert_eq!((v[0].about.as_str(), v[0].memory, v[0].cpu_secs, v[0].restarts), ("A = b", Some(1 << 20), Some(1.5), 2));
-        assert_eq!((v[0].since, v[0].start_secs, v[0].can_reload), (5.0, 1.0, true));
+        assert_eq!((v[0].started, v[0].start_secs, v[0].can_reload), (1000, 1.0, true));
+        assert_eq!((v[0].running_secs(1060), v[1].running_secs(1060)), (Some(60.0), None));
+        let done = Service { detail: "exited".into(), ..v[0].clone() };
+        assert_eq!(done.running_secs(1060), None, "a finished one does not run");
+        let again = Service { state: "activating".into(), ..v[0].clone() };
+        assert_eq!(again.running_secs(1060), None, "the time of the last run does not count");
         assert_eq!((v[1].state.as_str(), v[1].memory, v[1].cpu_secs), ("failed", None, None));
     }
 

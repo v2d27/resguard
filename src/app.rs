@@ -8,6 +8,7 @@ mod disk_page;
 #[path = "app/logs.rs"]
 mod logs_page;
 mod performance;
+mod sorting;
 mod tips;
 #[path = "app/processes.rs"]
 mod process_page;
@@ -39,6 +40,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 pub use tips::minutes_text;
+use sorting::Column;
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -63,7 +65,7 @@ pub struct App {
     process_sampler: ProcessSampler,
     processes: Vec<Process>,
     process_filter: String,
-    by_cpu: bool,
+    orders: sorting::Orders,
     /// Processes that were asked to end, and when.
     ending: HashMap<Id, Instant>,
     history: Vec<VecDeque<f32>>,
@@ -197,7 +199,7 @@ pub fn start(open: Option<i32>) -> Result<(), String> {
         process_sampler: ProcessSampler::default(),
         processes: vec![],
         process_filter: String::new(),
-        by_cpu: false,
+        orders: sorting::Orders::default(),
         ending: HashMap::new(),
         history: vec![],
         times: VecDeque::new(),
@@ -584,6 +586,7 @@ impl App {
             connect(&w);
             w.set_version(crate::VERSION.into());
             self.window = Some(w);
+            self.show_orders();
             i18n::select(&self.config.general.language);
             self.restart_tick();
             self.load_system();
@@ -711,13 +714,21 @@ impl App {
         w.set_summary(worst.1.into());
         w.set_summary_level(worst.0 as i32);
         let most = self.apps.first().map(|a| a.memory).unwrap_or(1).max(1) as f32;
-        let apps = self
-            .apps
-            .iter()
+        let order = self.orders.apps;
+        let mut apps: Vec<&RunningApp> = self.apps.iter().collect();
+        apps.sort_by(|a, b| match order.column {
+            Column::Name => order.texts(&a.name, &b.name),
+            Column::Duration => order.numbers(a.age_secs, b.age_secs),
+            Column::Processor => order.numbers(Some(a.cores), Some(b.cores)),
+            Column::Memory | Column::Usual => order.numbers(Some(a.memory as f64), Some(b.memory as f64)),
+        });
+        let apps = apps
+            .into_iter()
             .take(c.general.top_apps)
             .map(|a| AppView {
                 name: shown_name(a).into(),
                 memory: sample::size(a.memory as f64).into(),
+                duration: a.age_secs.map(short_duration).unwrap_or_default().into(),
                 cpu: format!("{:.0}%", a.cores / self.sampler.cores * 100.0).into(),
                 share: a.memory as f32 / most * 100.0,
                 closable: closable(a),
@@ -757,9 +768,19 @@ impl App {
 
     fn show_processes(&self, w: &Dashboard) {
         let rows = self.config.processes.rows + self.opened.more;
+        let order = self.orders.processes;
         let mut list: Vec<&Process> = self.processes.iter().collect();
+        // Each full name is a file of the kernel: read once, and only for this order.
+        let named = self.processes.iter().filter(|_| order.column == Column::Name);
+        let names: HashMap<_, _> = named.map(|p| (p.id, processes::full_name(p))).collect();
         list.sort_by(|a, b| {
-            if self.by_cpu { b.cores.total_cmp(&a.cores).then(b.memory.cmp(&a.memory)) } else { b.memory.cmp(&a.memory) }
+            let by = match order.column {
+                Column::Name => order.texts(&names[&a.id], &names[&b.id]),
+                Column::Duration => order.numbers(Some(a.age_secs), Some(b.age_secs)),
+                Column::Processor => order.numbers(Some(a.cores), Some(b.cores)),
+                Column::Memory | Column::Usual => order.numbers(Some(a.memory as f64), Some(b.memory as f64)),
+            };
+            by.then(b.memory.cmp(&a.memory))
         });
         // A process that was asked to end stays on top until it is gone.
         let suggested = list
@@ -780,7 +801,6 @@ impl App {
         live.set_process_tree(self.opened.tree as i32);
         update_model(&w.get_suggested(), suggested, |m| w.set_suggested(m));
         update_model(&w.get_processes(), all, |m| w.set_processes(m));
-        w.set_process_sort(self.by_cpu as i32);
     }
 
     fn process_view(&self, p: &Process, depth: usize) -> ProcessView {
@@ -793,7 +813,8 @@ impl App {
         ProcessView {
             pid: p.id.pid,
             name: processes::full_name(p).into(),
-            detail: trf("{}, running for {}, PID {}", &[&tr(&app), &duration(p.age_secs), &p.id.pid.to_string()]).into(),
+            detail: format!("{}, PID {}", tr(&app), p.id.pid).into(),
+            duration: short_duration(p.age_secs).into(),
             memory: sample::size(p.memory as f64).into(),
             cpu: format!("{:.0}%", p.cores / self.sampler.cores * 100.0).into(),
             reason: match p.reason {
@@ -1156,6 +1177,11 @@ fn duration(secs: f64) -> String {
     }
 }
 
+/// For a narrow column.
+fn short_duration(secs: f64) -> String {
+    if secs < 60.0 { tr("< 1 min") } else { duration(secs) }
+}
+
 /// Only apps started by the user; closing a desktop service would end the session.
 fn closable(a: &RunningApp) -> bool {
     a.user && a.units.iter().all(|u| u.ends_with(".scope") && u != "init.scope")
@@ -1228,6 +1254,7 @@ fn connect(w: &Dashboard) {
     logs_page::connect(w);
     disk_page::connect(w);
     actions::connect(w);
+    sorting::connect(w);
     let api = w.global::<Api>();
     api.on_choose_format(|i| {
         with(|a| a.choose_format(Some(if i == 0 { Format::Percent } else { Format::Value })));
@@ -1238,12 +1265,6 @@ fn connect(w: &Dashboard) {
     api.on_find_process(|t| {
         with(|a| {
             a.process_filter = t.trim().into();
-            a.show_live();
-        });
-    });
-    api.on_sort_processes(|i| {
-        with(|a| {
-            a.by_cpu = i == 1;
             a.show_live();
         });
     });
@@ -1403,12 +1424,17 @@ mod tests {
         };
         w.set_rules(model(vec![rule(false)]));
         w.set_apps(model(vec![AppView {
-            name: "Chrome".into(), memory: "1 GB".into(), cpu: "1%".into(), share: 50.0, closable: true,
+            name: "Chrome".into(), duration: "5 min".into(), memory: "1 GB".into(), cpu: "1%".into(), share: 50.0, closable: true,
         }]));
         w.set_cleanup(model(vec![CleanView {
             name: "Trash".into(), help: "".into(), size: "1 GB".into(), state: "".into(), busy: false,
         }]));
         w.show().unwrap();
+
+        let l = log.clone();
+        api.on_sort(move |table, column| l.borrow_mut().push(format!("sort {table} {column}")));
+        press(&w, "Sort by Duration");
+        assert_eq!(log.take(), ["sort 0 1"]);
 
         press(&w, "Close");
         assert!(log.borrow().is_empty(), "closing an app needs a second click");
@@ -1419,8 +1445,14 @@ mod tests {
         let l = log.clone();
         w.global::<Api>().on_end_process(move |pid, force| l.borrow_mut().push(format!("end {pid} {force}")));
         let row = |state, protected| ProcessView {
-            pid: 42, name: "x".into(), detail: "".into(), memory: "".into(), cpu: "".into(), reason: "".into(), state, protected, depth: 0,
+            pid: 42, name: "x".into(), detail: "".into(), duration: "".into(), memory: "".into(), cpu: "".into(), reason: "".into(), state, protected, depth: 0,
         };
+        for (heading, column) in [("Process", 0), ("Duration", 1), ("Memory", 2), ("Processor", 3)] {
+            press(&w, &format!("Sort by {heading}"));
+            assert_eq!(log.take(), [format!("sort 1 {column}")]);
+        }
+        press(&w, "Duration");
+        assert_eq!(log.take(), ["sort 1 1"], "the buttons above the table do the same");
         w.set_processes(model(vec![row(0, false)]));
         press(&w, "End");
         assert!(log.borrow().is_empty(), "ending a process needs a second click");
@@ -1503,6 +1535,10 @@ mod tests {
 
         press(&w, "Services");
         assert_eq!(w.get_tab(), 8);
+        let l = log.clone();
+        api.on_sort(move |table, column| l.borrow_mut().push(format!("sort {table} {column}")));
+        press(&w, "Sort by Duration");
+        assert_eq!(log.take(), ["sort 2 1"]);
         let service = |protected| crate::ServiceView { name: "cron.service".into(), running: true, protected, ..Default::default() };
         live.set_service(service(false));
         live.set_service_open(true);
@@ -1650,31 +1686,31 @@ mod tests {
             MetricView { percent_text: "5.2 MB/s".into(), network: true, line: 100.0, alert: false, ..metric("Download", 44.0, "44% of 100 Mbit/s", 90.0, 98.0, 12.0) },
             MetricView { percent_text: "310 KB/s".into(), network: true, line: 100.0, alert: false, ..metric("Upload", 3.0, "3% of 100 Mbit/s", 90.0, 98.0, 2.0) },
         ]));
-        let app = |name: &str, memory: &str, cpu: &str, share, closable| AppView {
-            name: name.into(), memory: memory.into(), cpu: cpu.into(), share, closable,
+        let app = |name: &str, duration: &str, memory: &str, cpu: &str, share, closable| AppView {
+            name: name.into(), duration: duration.into(), memory: memory.into(), cpu: cpu.into(), share, closable,
         };
         w.set_apps(model(vec![
-            app("Google Chrome", "4.2 GB", "12%", 100.0, true),
-            app("VS Code", "2.6 GB", "9%", 62.0, true),
-            app("GNOME desktop", "640 MB", "3%", 15.0, false),
-            app("Terminal windows", "410 MB", "6%", 10.0, true),
-            app("Files", "120 MB", "0%", 3.0, true),
+            app("Google Chrome", "5 h 12 min", "4.2 GB", "12%", 100.0, true),
+            app("VS Code", "5 h 4 min", "2.6 GB", "9%", 62.0, true),
+            app("GNOME desktop", "9 h 21 min", "640 MB", "3%", 15.0, false),
+            app("Terminal windows", "6 h 40 min", "410 MB", "6%", 10.0, true),
+            app("Files", "35 min", "120 MB", "0%", 3.0, true),
         ]));
-        let process = |pid, name: &str, detail: &str, memory: &str, cpu: &str, reason: &str| ProcessView {
-            pid, name: name.into(), detail: format!("{detail}, PID {pid}").into(), memory: memory.into(), cpu: cpu.into(),
+        let process = |pid, name: &str, detail: &str, duration: &str, memory: &str, cpu: &str, reason: &str| ProcessView {
+            pid, name: name.into(), detail: format!("{detail}, PID {pid}").into(), duration: duration.into(), memory: memory.into(), cpu: cpu.into(),
             reason: reason.into(), state: 0, protected: name == "gnome-shell", depth: 0,
         };
-        let heavy = process(48213, "node server.js", "Terminal windows, running for 3 h", "2.1 GB", "4%", "Uses a lot of memory");
-        let old = process(39120, "python3 train.py", "Terminal windows, running for 6 h", "910 MB", "11%",
+        let heavy = process(48213, "node server.js", "Terminal windows", "3 h 8 min", "2.1 GB", "4%", "Uses a lot of memory");
+        let old = process(39120, "python3 train.py", "Terminal windows", "6 h 31 min", "910 MB", "11%",
             "Still running although its terminal command has ended");
         let plain = |p: &ProcessView| ProcessView { reason: "".into(), ..p.clone() };
         w.set_suggested(model(vec![heavy.clone(), old.clone()]));
         w.set_processes(model(vec![
             plain(&heavy),
-            process(5120, "chrome", "Google Chrome, running for 5 h", "1.3 GB", "5%", ""),
-            process(6044, "code", "VS Code, running for 5 h", "980 MB", "3%", ""),
+            process(5120, "chrome", "Google Chrome", "5 h 12 min", "1.3 GB", "5%", ""),
+            process(6044, "code", "VS Code", "5 h 4 min", "980 MB", "3%", ""),
             plain(&old),
-            process(2310, "gnome-shell", "GNOME desktop, running for 9 h", "420 MB", "3%", ""),
+            process(2310, "gnome-shell", "GNOME desktop", "9 h 21 min", "420 MB", "3%", ""),
         ]));
         let defaults = Config::default().limits;
         w.set_presets(model(defaults.presets.iter().map(|p| p.name.as_str().into()).collect()));
@@ -1806,13 +1842,13 @@ mod tests {
             volume("/", "nvme0n1p4, ext4, files: 12% of the possible number", "220 GB of 468 GB", 47.0, 0, "Full in about 74 days when it goes on like in the last weeks."),
             volume("/media/backup", "sda1, ext4, files: 2% of the possible number", "1.7 TB of 1.8 TB", 93.0, 1, ""),
         ]));
-        live.set_tables(model(vec![table("My processes that use the most processor time", "", ["Process", "App", "PID", "Processor"], vec![
-            cells("node server.js", "Terminal windows", "48213", "24%"), cells("chrome (renderer)", "Google Chrome", "5120", "11%"),
+        live.set_tables(model(vec![table("My processes that use the most processor time", "", ["Process", "App", "Duration", "Processor"], vec![
+            cells("node server.js (48213)", "Terminal windows", "3 h 8 min", "24%"), cells("chrome (renderer) (5120)", "Google Chrome", "5 h 12 min", "11%"),
         ])]));
         live.set_process_count("188 processes, 3 working now".into());
         live.set_process_more(true);
         live.set_process(ProcessView {
-            pid: 48213, name: "node server.js".into(), detail: "Terminal windows, running for 3 h, PID 48213".into(), memory: "2.1 GB".into(),
+            pid: 48213, name: "node server.js".into(), detail: "Terminal windows, PID 48213".into(), duration: "3 h 8 min".into(), memory: "2.1 GB".into(),
             cpu: "4%".into(), reason: "Uses a lot of memory".into(), state: 0, protected: false, depth: 0,
         });
         live.set_process_facts(model(vec![fact("State", "Waiting for something to do"), fact("Memory", "2.1 GB"), fact("Processor", "4.1%"),
@@ -1823,17 +1859,17 @@ mod tests {
         live.set_process_charts(model(vec![charts::view(20, tr("Share of this computer"), points, charts::Unit::Percent, None)]));
         live.set_process_cores(8);
         live.set_cores_max(8);
-        let service = |name: &str, about: &str, state: &str, level, memory: &str, start: &str| ServiceView {
-            name: name.into(), about: about.into(), state: state.into(), level, memory: memory.into(), at_start: start.into(),
+        let service = |name: &str, about: &str, state: &str, level, duration: &str, memory: &str, start: &str| ServiceView {
+            name: name.into(), about: about.into(), state: state.into(), level, duration: duration.into(), memory: memory.into(), at_start: start.into(),
             running: state == "Running", ..Default::default()
         };
         live.set_services(model(vec![
-            service("backup.service", "Copy files to the backup disk", "Failed", 2, "", "Yes"),
-            service("bluetooth.service", "Bluetooth service", "Running", 0, "4 MB", "Yes"),
-            service("cron.service", "Regular background program processing daemon", "Running", 0, "18 MB", "Yes"),
-            service("cups.service", "CUPS Scheduler", "Running", 0, "9 MB", "Yes"),
-            service("docker.service", "Docker Application Container Engine", "Running", 0, "212 MB", "Yes"),
-            service("postgresql.service", "PostgreSQL RDBMS", "Not running", 0, "", "No"),
+            service("backup.service", "Copy files to the backup disk", "Failed", 2, "", "", "Yes"),
+            service("bluetooth.service", "Bluetooth service", "Running", 0, "9 h 22 min", "4 MB", "Yes"),
+            service("cron.service", "Regular background program processing daemon", "Running", 0, "9 h 22 min", "18 MB", "Yes"),
+            service("cups.service", "CUPS Scheduler", "Running", 0, "9 h 22 min", "9 MB", "Yes"),
+            service("docker.service", "Docker Application Container Engine", "Running", 0, "9 h 22 min", "212 MB", "Yes"),
+            service("postgresql.service", "PostgreSQL RDBMS", "Not running", 0, "", "", "No"),
         ]));
         live.set_services_count("6 of 201 services".into());
         let log = |time: &str, level, kind: &str, source: &str, message: &str| LogView {
