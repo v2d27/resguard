@@ -11,6 +11,8 @@ import { ActionsPage, EventsList } from "actions.slint";
 import { AboutPage } from "about.slint";
 import { CleanPage, FoldersPage, UsagePage, DuplicatesPage } from "disk.slint";
 import { DockerPage } from "docker.slint";
+import { SecurityPage } from "security.slint";
+import { DiagnosisPage } from "diagnosis.slint";
 import { Ask } from "ask.slint";
 
 export * from "api.slint";
@@ -24,7 +26,7 @@ component NavItem inherits Rectangle {
     in property <bool> collapsed;
     out property <bool> has-hover: press.has-hover;
     callback clicked;
-    height: 36px;
+    height: 34px;
     border-radius: 4px;
     background: active ? Theme.selected : press.has-hover ? Theme.hover : transparent;
     accessible-role: tab;
@@ -49,7 +51,7 @@ export component Dashboard inherits Window {
     icon: @image-url("icon.svg");
     in property <bool> dark: true;
     // 0 overview, 7 performance, 6 processes, 8 services, 9 logs, 1 limits, 2 warnings, 10 automatic actions,
-    // 4 free disk space, 5 settings
+    // 4 disk cleanup, 12 docker, 13 security, 14 why is it slow, 5 settings
     in-out property <int> tab: 0;
     // 0 general, 1 system
     in-out property <int> settings-tab: 0;
@@ -59,6 +61,8 @@ export component Dashboard inherits Window {
     in-out property <int> warnings-tab: 0;
     // 0 done, 1 automatic
     in-out property <int> actions-tab: 0;
+    // 0 logins, 1 administrator rights, 2 open to the network, 3 certificates
+    in-out property <int> security-tab: 0;
     in property <string> history-from;
     in property <bool> collapsed;
     // Name of the page under the mouse, while the sidebar shows only symbols.
@@ -156,14 +160,15 @@ export component Dashboard inherits Window {
                     { id: 6, text: @tr("Processes"), icon: @image-url("icons/processes.svg") },
                     { id: 8, text: @tr("Services"), icon: @image-url("icons/services.svg") },
                     { id: 9, text: @tr("Logs"), icon: @image-url("icons/logs.svg") },
+                    { id: 13, text: @tr("Security"), icon: @image-url("icons/security.svg") },
                     { id: 1, text: @tr("Limits"), icon: @image-url("icons/limits.svg") },
                     { id: 2, text: @tr("Warnings"), icon: @image-url("icons/warnings.svg") },
                     { id: 10, text: @tr("Actions"), icon: @image-url("icons/actions.svg") },
                     { id: 4, text: @tr("Disk cleanup"), icon: @image-url("icons/disk.svg") },
                     { id: 12, text: "Docker", icon: @image-url("icons/docker.svg") },
                 ]: n := NavItem {
-                    visible: t.id != 12 || root.has-docker; height: self.visible ? 36px : 0px;
-                    text: t.text; icon: t.icon; active: root.tab == t.id; collapsed: root.collapsed;
+                    visible: t.id != 12 || root.has-docker; height: self.visible ? 34px : 0px;
+                    text: t.text; icon: t.icon; active: root.tab == t.id || (t.id == 0 && root.tab == 14); collapsed: root.collapsed;
                     clicked => { root.tab = t.id; }
                     changed has-hover => { root.show-tip(self.has-hover, t.text, self.absolute-position.y); }
                 }
@@ -215,7 +220,9 @@ export component Dashboard inherits Window {
                 VerticalLayout {
                     spacing: 8px;
                     HorizontalLayout {
+                        spacing: 10px;
                         Strong { text: @tr("Usage"); horizontal-stretch: 1; }
+                        Action { text: @tr("Why is it slow?"); clicked => { root.tab = 14; } }
                         Choice { options: [@tr("Percentage"), @tr("Used / maximum")]; current: root.as-value ? 1 : 0; chosen(i) => { Api.choose-format(i); } }
                     }
                     LaneLegend { }
@@ -281,6 +288,8 @@ export component Dashboard inherits Window {
             if root.tab == 9: LogsPage { }
             if root.tab == 10: ActionsPage { part <=> root.actions-tab; }
             if root.tab == 12: DockerPage { }
+            if root.tab == 13: SecurityPage { part <=> root.security-tab; }
+            if root.tab == 14: DiagnosisPage { back => { root.tab = 0; } copy(t) => { root.copy(t); } }
             if root.tab == 6 && Live.process-open != 0: ProcessPage { copy(t) => { root.copy(t); } }
 
             if root.tab == 6 && Live.process-open == 0: Page {
@@ -429,6 +438,14 @@ export component Dashboard inherits Window {
                         describe(v) => { round(v) + "%" + (m.network && m.line-known ? "  (" + round(v * m.line / 100) + " Mbit/s)" : "") } commit(v) => { Api.metric-level(i, true, v) }
                     }
                 } }
+                if root.warnings-tab == 0: Section {
+                    heading: @tr("Other problems");
+                    SwitchRow { label: @tr("A disk reports a problem"); help: @tr("The self-check of the disk (SMART)."); checked: Live.check-disk; toggled(v) => { Api.option("check-disk", v ? 1 : 0); } }
+                    SwitchRow { label: @tr("A service failed"); help: @tr("Only new ones. Looked at every 10 minutes."); checked: Live.check-services; toggled(v) => { Api.option("check-services", v ? 1 : 0); } }
+                    SwitchRow { label: @tr("The processor is very hot"); help: @tr("When it stays like this for more than a minute."); checked: Live.check-heat; toggled(v) => { Api.option("check-heat", v ? 1 : 0); } }
+                    if Live.check-heat: NumberRow { label: @tr("Too hot from"); unit: "°C"; minimum: 50; maximum: 120; value: Live.heat-limit; edited(v) => { Api.option("heat-limit", v); } }
+                    SwitchRow { label: @tr("A certificate runs out soon"); help: @tr("Which ones and how early: see Security, Certificates."); checked: Live.check-certificates; toggled(v) => { Api.option("check-certificates", v ? 1 : 0); } }
+                }
                 if root.warnings-tab == 0: Section {
                     heading: @tr("Timing and position");
                     NumberRow { label: @tr("Wait before warning"); help: @tr("Short peaks are ignored."); unit: @tr("seconds"); minimum: 0; maximum: 600; value: root.hold; edited(v) => { Api.option("hold", v); } }

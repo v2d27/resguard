@@ -2459,3 +2459,336 @@ msgstr "Chuyển {} vào thùng rác"
 
 msgid "Bring {} back from the trash"
 msgstr "Đưa {} ra khỏi thùng rác"
+
+msgid "A certificate has run out"
+msgstr "Một chứng chỉ đã hết hạn"
+
+msgid "A certificate runs out soon"
+msgstr "Một chứng chỉ sắp hết hạn"
+
+msgid "A disk reports a problem"
+msgstr "Một ổ đĩa báo có vấn đề"
+
+msgid "A restart finishes updates and often helps when nothing else does."
+msgstr "Khởi động lại sẽ hoàn tất các bản cập nhật và thường có ích khi không còn cách nào khác."
+
+msgid "A service failed"
+msgstr "Một dịch vụ bị lỗi"
+
+msgid "Account"
+msgstr "Tài khoản"
+
+msgid "Administrator rights"
+msgstr "Quyền quản trị"
+
+msgid "Administrators"
+msgstr "Quản trị viên"
+
+msgid "Also look at"
+msgstr "Xem thêm"
+
+msgid "Another disk is full"
+msgstr "Một ổ đĩa khác đã đầy"
+
+msgid "Battery"
+msgstr "Pin"
+
+msgid "Certificates"
+msgstr "Chứng chỉ"
+
+msgid "Certificates that run out soon"
+msgstr "Chứng chỉ sắp hết hạn"
+
+msgid "Charge"
+msgstr "Mức pin"
+
+msgid "Charged so far"
+msgstr "Số lần đã sạc"
+
+msgid "Charging"
+msgstr "Đang sạc"
+
+msgid "Check again"
+msgstr "Kiểm tra lại"
+
+msgid "Copy"
+msgstr "Sao chép"
+
+msgid "Could not be read"
+msgstr "Không đọc được"
+
+msgid "Disk"
+msgstr "Ổ đĩa"
+
+msgid "Files, folders or servers, with commas in between, for example example.org or example.org:8443. A server is asked once a day."
+msgstr "Tệp, thư mục hoặc máy chủ, cách nhau bằng dấu phẩy, ví dụ example.org hoặc example.org:8443. Máy chủ được hỏi mỗi ngày một lần."
+
+msgid "Firewall settings"
+msgstr "Cài đặt tường lửa"
+
+msgid "For somebody who helps you. Without your name, the name of the computer, addresses and files. Names of programs are in it, so read it first."
+msgstr "Dành cho người giúp bạn. Không có tên bạn, tên máy tính, địa chỉ và tệp. Có tên các chương trình, nên hãy đọc trước."
+
+msgid "From"
+msgstr "Từ"
+
+msgid "Full"
+msgstr "Đầy"
+
+msgid "Graphics card"
+msgstr "Card đồ họa"
+
+msgid "Has run out"
+msgstr "Đã hết hạn"
+
+msgid "Holds of a new one"
+msgstr "Dung lượng so với pin mới"
+
+msgid "It only grew during the last hour. Starting it again gives the memory back."
+msgstr "Nó chỉ tăng trong một giờ qua. Khởi động lại chương trình sẽ trả lại bộ nhớ."
+
+msgid "It uses {} of {} cores. Only this program is slow because of it, not the whole computer."
+msgstr "Nó dùng {} trên {} nhân. Chỉ chương trình này chậm vì vậy, không phải cả máy tính."
+
+msgid "Logins"
+msgstr "Đăng nhập"
+
+msgid "Looks at the last minute. Best used while the computer is slow."
+msgstr "Xem xét một phút vừa qua. Nên dùng khi máy đang chậm."
+
+msgid "Main board"
+msgstr "Bo mạch chủ"
+
+msgid "Measured"
+msgstr "Số đo"
+
+msgid "Memory errors"
+msgstr "Lỗi bộ nhớ"
+
+msgid "Most memory"
+msgstr "Dùng nhiều bộ nhớ nhất"
+
+msgid "Most processor time"
+msgstr "Dùng nhiều bộ xử lý nhất"
+
+msgid "Needs the password"
+msgstr "Cần mật khẩu"
+
+msgid "No graphics card found."
+msgstr "Không tìm thấy card đồ họa."
+
+msgid "No own certificates found. The ones that come with Ubuntu are renewed by its updates."
+msgstr "Không tìm thấy chứng chỉ riêng. Chứng chỉ có sẵn của Ubuntu được gia hạn qua các bản cập nhật."
+
+msgid "None"
+msgstr "Không có"
+
+msgid "Uses the one of the computer"
+msgstr "Dùng chung của máy tính"
+
+msgid "Not charging"
+msgstr "Không sạc"
+
+msgid "Nothing can be saved. This can be a sign of a disk error."
+msgstr "Không lưu được gì. Đây có thể là dấu hiệu ổ đĩa bị lỗi."
+
+msgid "Nothing slows the computer down now."
+msgstr "Hiện không có gì làm máy tính chậm."
+
+msgid "Only new ones. Looked at every 10 minutes."
+msgstr "Chỉ lỗi mới. Kiểm tra mỗi 10 phút."
+
+msgid "Only the names of the programs, because the rest of a command can hold a password."
+msgstr "Chỉ có tên chương trình, vì phần còn lại của lệnh có thể chứa mật khẩu."
+
+msgid "Only {} are left for programs. The biggest: {}."
+msgstr "Chỉ còn {} cho các chương trình. Lớn nhất: {}."
+
+msgid "Open to the network"
+msgstr "Mở ra mạng"
+
+msgid "Other computers can reach these programs when the firewall lets them. A name is only known for your own programs."
+msgstr "Máy tính khác có thể kết nối tới các chương trình này khi tường lửa cho phép. Chỉ biết tên các chương trình của chính bạn."
+
+msgid "Other problems"
+msgstr "Vấn đề khác"
+
+msgid "Other sensors"
+msgstr "Cảm biến khác"
+
+msgid "Own memory"
+msgstr "Bộ nhớ riêng"
+
+msgid "Power"
+msgstr "Công suất"
+
+msgid "Refused"
+msgstr "Bị từ chối"
+
+msgid "Report to share"
+msgstr "Báo cáo để chia sẻ"
+
+msgid "Result"
+msgstr "Kết quả"
+
+msgid "Save as a file"
+msgstr "Lưu thành tệp"
+
+msgid "Screens"
+msgstr "Màn hình"
+
+msgid "Security"
+msgstr "Bảo mật"
+
+msgid "Sensors"
+msgstr "Cảm biến"
+
+msgid "Show with password"
+msgstr "Hiện bằng mật khẩu"
+
+msgid "Since"
+msgstr "Từ lúc"
+
+msgid "Something had to wait for it {} of the last minute."
+msgstr "Có chương trình phải chờ nó {} thời gian của phút vừa qua."
+
+msgid "The computer has run for {} days"
+msgstr "Máy tính đã chạy {} ngày"
+
+msgid "The computer was started"
+msgstr "Máy tính được khởi động"
+
+msgid "The disk cannot keep up"
+msgstr "Ổ đĩa không theo kịp"
+
+msgid "The main disk is read only"
+msgstr "Ổ đĩa chính chỉ đọc"
+
+msgid "The memory is almost full"
+msgstr "Bộ nhớ gần đầy"
+
+msgid "The processor has too much to do"
+msgstr "Bộ xử lý có quá nhiều việc"
+
+msgid "The processor is very hot"
+msgstr "Bộ xử lý rất nóng"
+
+msgid "The processor runs slower than it could"
+msgstr "Bộ xử lý chạy chậm hơn khả năng"
+
+msgid "The self-check of the disk (SMART)."
+msgstr "Tự kiểm tra của ổ đĩa (SMART)."
+
+msgid "The swap is almost full"
+msgstr "Swap gần đầy"
+
+msgid "There is not enough memory"
+msgstr "Không đủ bộ nhớ"
+
+msgid "This computer does not tell any temperatures."
+msgstr "Máy tính này không cho biết nhiệt độ."
+
+msgid "This memory has no check (ECC)"
+msgstr "Bộ nhớ này không có kiểm tra lỗi (ECC)"
+
+msgid "Too hot from"
+msgstr "Quá nóng từ"
+
+msgid "Ubuntu had to close programs"
+msgstr "Ubuntu đã phải đóng chương trình"
+
+msgid "Ubuntu moves memory to the disk and back, which is many times slower. The biggest: {}. End what you do not need."
+msgstr "Ubuntu chuyển bộ nhớ ra ổ đĩa và ngược lại, chậm hơn nhiều lần. Lớn nhất: {}. Hãy kết thúc những gì bạn không cần."
+
+msgid "Until"
+msgstr "Đến"
+
+msgid "Use of administrator rights"
+msgstr "Sử dụng quyền quản trị"
+
+msgid "Waiting in the last minute"
+msgstr "Thời gian chờ trong phút vừa qua"
+
+msgid "Warn before the end"
+msgstr "Cảnh báo trước khi hết hạn"
+
+msgid "What is in there was not needed for a long time. It gets slow when you use those programs again."
+msgstr "Những gì trong đó đã lâu không cần đến. Máy sẽ chậm khi bạn dùng lại các chương trình đó."
+
+msgid "What was found"
+msgstr "Kết quả tìm thấy"
+
+msgid "When it stays like this for more than a minute."
+msgstr "Khi kéo dài hơn một phút."
+
+msgid "Which ones and how early: see Security, Certificates."
+msgstr "Chứng chỉ nào và báo trước bao lâu: xem Bảo mật, Chứng chỉ."
+
+msgid "Who used this computer, what can be reached from outside, and what runs out."
+msgstr "Ai đã dùng máy tính này, những gì truy cập được từ bên ngoài và những gì sắp hết hạn."
+
+msgid "Why is it slow?"
+msgstr "Vì sao máy chậm?"
+
+msgid "Wrong passwords"
+msgstr "Mật khẩu sai"
+
+msgid "Wrong passwords and the use of administrator rights are only shown to an administrator."
+msgstr "Mật khẩu sai và việc sử dụng quyền quản trị chỉ hiện cho quản trị viên."
+
+msgid "still on"
+msgstr "đang dùng"
+
+msgid "{} busy, and programs waited for it {} of the last minute. The busiest: {}."
+msgstr "Bận {}, và các chương trình phải chờ nó {} thời gian của phút vừa qua. Bận nhất: {}."
+
+msgid "{} days left"
+msgstr "còn {} ngày"
+
+msgid "{} in 30 days"
+msgstr "{} lần trong 30 ngày"
+
+msgid "{} is busy {} of the time, a request takes {} ms."
+msgstr "{} bận {} thời gian, một yêu cầu mất {} ms."
+
+msgid "{} is full"
+msgstr "{} đã đầy"
+
+msgid "{} keeps a core busy"
+msgstr "{} chiếm trọn một nhân"
+
+msgid "{} needs more and more memory"
+msgstr "{} cần ngày càng nhiều bộ nhớ"
+
+msgid "{} of it is used. Programs fail when they cannot save."
+msgstr "Đã dùng {}. Chương trình bị lỗi khi không lưu được."
+
+msgid "{} of {} GHz although there is much to do. Look at the power mode in the settings of Ubuntu."
+msgstr "{} trên {} GHz dù có nhiều việc. Hãy xem chế độ nguồn trong cài đặt của Ubuntu."
+
+msgid "{} ports"
+msgstr "{} cổng"
+
+msgid "{} repaired, {} not repaired"
+msgstr "{} đã sửa, {} không sửa được"
+
+msgid "{} times since the start, because the memory was full."
+msgstr "{} lần từ khi khởi động, vì bộ nhớ đầy."
+
+msgid "{} °C for more than a minute. Dust or a blocked fan can be the reason."
+msgstr "{} °C trong hơn một phút. Nguyên nhân có thể là bụi hoặc quạt bị kẹt."
+
+msgid "{} °C. It slows itself down to cool off. Dust or a blocked fan can be the reason."
+msgstr "{} °C. Nó tự chạy chậm lại để giảm nhiệt. Nguyên nhân có thể là bụi hoặc quạt bị kẹt."
+
+msgid "{}: save your files now."
+msgstr "{}: hãy lưu tệp của bạn ngay."
+
+msgid "{}: {} days left"
+msgstr "{}: còn {} ngày"
+
+msgid "Many of them from one address mean that somebody is guessing."
+msgstr "Nhiều lần từ cùng một địa chỉ nghĩa là có người đang đoán mật khẩu."
+
+msgid "Nobody typed a wrong password."
+msgstr "Không ai nhập sai mật khẩu."

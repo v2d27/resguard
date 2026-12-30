@@ -7,10 +7,10 @@ import { Chart } from "chart.slint";
 export component PerformancePage inherits Page {
     heading: @tr("Performance");
     Tabs {
-        options: [@tr("Processor"), @tr("Memory"), @tr("Disks"), @tr("Network")]; current: Live.part;
+        options: [@tr("Processor"), @tr("Memory"), @tr("Disks"), @tr("Network"), @tr("Graphics card"), @tr("Sensors")]; current: Live.part;
         chosen(i) => { Live.part = i; Api.performance(i, Live.range); }
     }
-    HorizontalLayout {
+    if Live.part < 4: HorizontalLayout {
         alignment: start;
         Choice {
             options: [@tr("Live"), @tr("1 hour"), @tr("24 hours"), @tr("7 days"), @tr("30 days")]; current: Live.range;
@@ -109,5 +109,6 @@ export component PerformancePage inherits Page {
         if g.help != "": Hint { text: g.help; }
         Facts { facts: g.facts; }
     }
+    if Live.part > 3 && Live.groups.length == 0: Hint { text: Live.part == 4 ? @tr("No graphics card found.") : @tr("This computer does not tell any temperatures."); }
     for t in Live.tables: TableView { t: t; }
 }

@@ -46,13 +46,13 @@ component NoteRow inherits VerticalLayout {
     HorizontalLayout {
         spacing: 8px;
         Text { text: root.n.title; color: Theme.text; font-size: 14px; font-weight: 600; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
-        Text { text: round(root.n.percent) + "%"; color: Theme.level(root.n.level); font-size: 15px; font-weight: 600; vertical-alignment: center; }
+        if root.n.percent >= 0: Text { text: round(root.n.percent) + "%"; color: Theme.level(root.n.level); font-size: 15px; font-weight: 600; vertical-alignment: center; }
         Cross { label: @tr("Close {}", root.n.title); clicked => { root.dismiss(); } }
     }
-    Bar { percent: root.n.percent; ink: Theme.level(root.n.level); }
+    if root.n.percent >= 0: Bar { percent: root.n.percent; ink: Theme.level(root.n.level); }
     HorizontalLayout {
         spacing: 8px;
-        Hint { text: root.n.detail; wrap: no-wrap; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+        Hint { text: root.n.detail; wrap: root.n.percent < 0 ? word-wrap : no-wrap; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
         Link { text: root.n.page-text + " ›"; ink: Theme.accent; clicked => { root.open(); } }
     }
     if root.n.apps != "": Hint { text: root.n.apps; font-size: 12px; wrap: no-wrap; overflow: elide; }

@@ -1,0 +1,40 @@
+import { Theme, Body, Hint, Strong, Line, Action, Section, Back } from "theme.slint";
+import { Api, Live } from "api.slint";
+import { Page, Paper } from "widgets.slint";
+
+export component DiagnosisPage inherits Page {
+    callback back;
+    callback copy(string);
+    heading: @tr("Why is it slow?");
+    intro: @tr("Looks at the last minute. Best used while the computer is slow.");
+    HorizontalLayout {
+        alignment: start; spacing: 10px;
+        Back { text: @tr("Overview"); clicked => { root.back(); } }
+        Action { text: Live.diagnosis-state == 1 ? @tr("Measuring…") : @tr("Check again"); quiet: true; enabled: Live.diagnosis-state != 1; clicked => { Api.diagnose(); } }
+    }
+    if Live.diagnosis-state == 2 && Live.reasons.length == 0: Body { text: @tr("Nothing slows the computer down now."); font-weight: 600; }
+    if Live.reasons.length > 0: VerticalLayout {
+        for r in Live.reasons: VerticalLayout {
+            Line { }
+            HorizontalLayout {
+                spacing: 16px; padding-top: 12px; padding-bottom: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1; alignment: center; spacing: 3px;
+                    Body { text: r.title; font-weight: 600; wrap: word-wrap; color: r.level > 0 ? Theme.level(r.level) : Theme.text; }
+                    Hint { text: r.text; }
+                }
+                if r.page > 0: VerticalLayout { alignment: center; Action { text: @tr("See details"); quiet: true; clicked => { Api.show-page(r.page); } } }
+            }
+        }
+    }
+    if Live.diagnosis-state == 2: Section {
+        heading: @tr("Report to share");
+        Hint { text: @tr("For somebody who helps you. Without your name, the name of the computer, addresses and files. Names of programs are in it, so read it first."); }
+        Paper { height: 300px; text: Live.report; }
+        HorizontalLayout {
+            alignment: start; spacing: 10px;
+            Action { text: @tr("Copy"); clicked => { root.copy(Live.report); } }
+            Action { text: @tr("Save as a file"); clicked => { Api.report-save(); } }
+        }
+    }
+}

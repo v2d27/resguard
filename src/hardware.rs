@@ -4,6 +4,7 @@ use crate::units::run;
 use crate::vitals::{self, CpuTimes, DiskCounters, NetCounters, meminfo};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{read_dir, read_to_string};
+use std::sync::Mutex;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -15,12 +16,19 @@ fn number(path: impl AsRef<Path>) -> Option<f64> {
     text(path).parse().ok()
 }
 
+fn waited(what: &str, time: &str) -> f64 {
+    let t = text(format!("/proc/pressure/{what}"));
+    let some = t.lines().find(|l| l.starts_with("some ")).unwrap_or("");
+    some.split(' ').find_map(|w| w.strip_prefix(time)?.parse().ok()).unwrap_or(0.0)
+}
+
 /// Share of the last 10 seconds in which something had to wait.
 fn pressure(what: &str) -> f64 {
-    text(format!("/proc/pressure/{what}"))
-        .lines()
-        .find_map(|l| l.strip_prefix("some avg10=")?.split(' ').next()?.parse().ok())
-        .unwrap_or(0.0)
+    waited(what, "avg10=")
+}
+
+pub fn pressure_minute(what: &str) -> f64 {
+    waited(what, "avg60=")
 }
 
 fn counter(text: &str, key: &str) -> u64 {
@@ -49,10 +57,186 @@ pub fn sensors() -> (Vec<(String, String, f64)>, Vec<(String, f64)>) {
     (heat, fans)
 }
 
+const PROCESSOR_CHIPS: [&str; 4] = ["coretemp", "k10temp", "zenpower", "cpu_thermal"];
+
 fn cpu_temperature() -> Option<f64> {
     let (heat, _) = sensors();
-    let chips = ["coretemp", "k10temp", "zenpower", "cpu_thermal"];
-    heat.iter().filter(|(c, ..)| chips.contains(&c.as_str())).map(|(.., v)| *v).max_by(f64::total_cmp)
+    heat.iter().filter(|(c, ..)| PROCESSOR_CHIPS.contains(&c.as_str())).map(|(.., v)| *v).max_by(f64::total_cmp)
+}
+
+/// Files with the temperatures of the processor.
+pub fn processor_heat_files() -> Vec<PathBuf> {
+    let chips = read_dir("/sys/class/hwmon").into_iter().flatten().flatten().map(|e| e.path()).filter(|d| PROCESSOR_CHIPS.contains(&text(d.join("name")).as_str()));
+    let all: Vec<PathBuf> = chips.flat_map(|d| read_dir(d).into_iter().flatten().flatten().map(|e| e.path()))
+        .filter(|f| f.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("temp") && n.ends_with("_input"))).collect();
+    // One of them is the whole package, which is as hot as its hottest core.
+    let label = |f: &PathBuf| text(f.to_string_lossy().replace("_input", "_label"));
+    let whole: Vec<PathBuf> = all.iter().filter(|f| ["Package id", "Tctl", "Tdie"].iter().any(|n| label(f).starts_with(n))).cloned().collect();
+    if whole.is_empty() { all } else { whole }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Unit {
+    Heat,
+    Speed,
+    Volt,
+    Watt,
+    Ampere,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sensor {
+    pub chip: String,
+    pub name: String,
+    pub unit: Unit,
+    pub value: f64,
+    /// Where the maker warns, and where the part turns itself off.
+    pub high: Option<f64>,
+}
+
+/// Every sensor of the computer.
+pub fn all_sensors() -> Vec<Sensor> {
+    let mut v = vec![];
+    for d in read_dir("/sys/class/hwmon").into_iter().flatten().flatten().map(|e| e.path()) {
+        let chip = text(d.join("name"));
+        for f in read_dir(&d).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()) {
+            let Some(base) = f.strip_suffix("_input").or_else(|| f.strip_suffix("_average")) else { continue };
+            let (unit, by) = match base.trim_end_matches(|c: char| c.is_ascii_digit()) {
+                "temp" => (Unit::Heat, 1e3),
+                "fan" => (Unit::Speed, 1.0),
+                "in" => (Unit::Volt, 1e3),
+                "power" => (Unit::Watt, 1e6),
+                "curr" => (Unit::Ampere, 1e3),
+                _ => continue,
+            };
+            let Some(value) = number(d.join(&f)) else { continue };
+            let label = text(d.join(format!("{base}_label")));
+            let high = ["_max", "_crit"].iter().filter_map(|k| number(d.join(format!("{base}{k}")))).map(|x| x / by).find(|x| *x > 0.0 && unit == Unit::Heat);
+            v.push(Sensor { chip: chip.clone(), name: if label.is_empty() { base.to_string() } else { label }, unit, value: value / by, high });
+        }
+    }
+    v.sort_by(|a, b| (&a.chip, natural(&a.name)).cmp(&(&b.chip, natural(&b.name))));
+    v
+}
+
+/// "Core 10" behind "Core 9".
+fn natural(s: &str) -> (String, u32) {
+    let name = s.trim_end_matches(|c: char| c.is_ascii_digit());
+    (name.to_string(), s[name.len()..].parse().unwrap_or(0))
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Graphics {
+    pub name: String,
+    pub busy: Option<f64>,
+    /// Used and built in, bytes.
+    pub memory: Option<(f64, f64)>,
+    pub mhz: Option<(f64, f64)>,
+    pub heat: Option<f64>,
+    pub watt: Option<f64>,
+    pub screens: Vec<String>,
+    /// Time that the card has slept so far, in ms.
+    pub slept: Option<f64>,
+}
+
+/// Asked for once, it does not change.
+fn card_name(address: &str) -> Option<String> {
+    static KNOWN: Mutex<BTreeMap<String, Option<String>>> = Mutex::new(BTreeMap::new());
+    let mut known = KNOWN.lock().ok()?;
+    known.entry(address.into()).or_insert_with(|| run("lspci", &["-mm", "-s", address]).ok().and_then(|t| parse_card(&t))).clone()
+}
+
+/// `00:02.0 "VGA compatible controller" "Intel Corporation" "UHD Graphics 630" -r03 …`
+fn parse_card(t: &str) -> Option<String> {
+    let mut quoted = t.lines().next()?.split('"').skip(1).step_by(2).skip(1);
+    Some(format!("{} {}", quoted.next()?, quoted.next()?))
+}
+
+/// `before`: how long every card had slept at the last look, and when that was.
+pub fn graphics(before: Option<(Vec<Option<f64>>, Instant)>) -> Vec<Graphics> {
+    let mut cards: Vec<PathBuf> = read_dir("/sys/class/drm").into_iter().flatten().flatten().map(|e| e.path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.strip_prefix("card").is_some_and(|r| r.bytes().all(|b| b.is_ascii_digit())))).collect();
+    cards.sort();
+    cards.iter().enumerate().map(|(i, card)| {
+        let device = card.join("device");
+        let address = std::fs::canonicalize(&device).ok().and_then(|p| Some(p.file_name()?.to_str()?.to_string())).unwrap_or_default();
+        let driver = std::fs::canonicalize(device.join("driver")).ok().and_then(|p| Some(p.file_name()?.to_str()?.to_string())).unwrap_or_default();
+        let mut g = Graphics { name: card_name(&address).unwrap_or(driver.clone()), ..Graphics::default() };
+        let folder = card.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        for s in read_dir(card).into_iter().flatten().flatten() {
+            if let Some(n) = s.file_name().to_str().and_then(|n| n.strip_prefix(&format!("{folder}-"))) && text(s.path().join("status")) == "connected" {
+                g.screens.push(n.to_string());
+            }
+        }
+        g.screens.sort();
+        if driver == "nvidia" {
+            return nvidia(&address, g);
+        }
+        // AMD tells it, Intel only tells how long it slept.
+        g.busy = number(device.join("gpu_busy_percent"));
+        g.slept = ["gt/gt0/rc6_residency_ms", "power/rc6_residency_ms", "device/tile0/gt0/gtidle/idle_residency_ms"].iter().find_map(|f| number(card.join(f)));
+        if let (None, Some(now), Some((old, at))) = (g.busy, g.slept, &before) && let Some(Some(old)) = old.get(i) {
+            g.busy = Some((100.0 - (now - old) / (at.elapsed().as_secs_f64() * 10.0)).clamp(0.0, 100.0));
+        }
+        g.memory = number(device.join("mem_info_vram_used")).zip(number(device.join("mem_info_vram_total")));
+        g.mhz = number(card.join("gt_act_freq_mhz")).zip(number(card.join("gt_max_freq_mhz")));
+        for h in read_dir(device.join("hwmon")).into_iter().flatten().flatten().map(|e| e.path()) {
+            g.heat = g.heat.or_else(|| number(h.join("temp1_input")).map(|t| t / 1e3));
+            g.watt = g.watt.or_else(|| ["power1_average", "power1_input"].iter().find_map(|f| number(h.join(f))).map(|w| w / 1e6));
+        }
+        g
+    }).collect()
+}
+
+fn nvidia(address: &str, g: Graphics) -> Graphics {
+    let ask = "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,clocks.gr,clocks.max.gr";
+    run("nvidia-smi", &[ask, "--format=csv,noheader,nounits", "-i", address]).map(|t| parse_nvidia(&t, g.clone())).unwrap_or(g)
+}
+
+fn parse_nvidia(t: &str, g: Graphics) -> Graphics {
+    let f: Vec<&str> = t.lines().next().unwrap_or("").split(',').map(str::trim).collect();
+    let n = |i: usize| f.get(i).and_then(|v| v.parse::<f64>().ok());
+    Graphics {
+        name: f.first().filter(|n| !n.is_empty()).map_or(g.name.clone(), |n| n.to_string()),
+        busy: n(1),
+        memory: n(2).zip(n(3)).map(|(a, b)| (a * 1048576.0, b * 1048576.0)),
+        heat: n(4),
+        watt: n(5),
+        mhz: n(6).zip(n(7)),
+        ..g
+    }
+}
+
+/// Errors in the memory that were repaired and that were not. `None`: this memory has no check for errors (ECC).
+pub fn memory_errors() -> Option<(u64, u64)> {
+    let all: Vec<PathBuf> = read_dir("/sys/devices/system/edac/mc").into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.join("ce_count").exists()).collect();
+    let sum = |f: &str| all.iter().filter_map(|p| number(p.join(f))).sum::<f64>() as u64;
+    (!all.is_empty()).then(|| (sum("ce_count"), sum("ue_count")))
+}
+
+#[derive(Clone, Debug)]
+pub struct Battery {
+    pub name: String,
+    pub percent: f64,
+    /// What a full charge holds compared with a new battery, in percent.
+    pub health: Option<f64>,
+    pub charges: Option<u64>,
+    pub state: String,
+}
+
+pub fn batteries() -> Vec<Battery> {
+    let all = read_dir("/sys/class/power_supply").into_iter().flatten().flatten().map(|e| e.path()).filter(|d| text(d.join("type")) == "Battery");
+    all.filter_map(|d| {
+        let n = |f: &str| number(d.join(f));
+        let full = |k: &str| Some(n(&format!("{k}_full"))? / n(&format!("{k}_full_design")).filter(|v| *v > 0.0)? * 100.0);
+        Some(Battery {
+            name: [text(d.join("manufacturer")), text(d.join("model_name"))].join(" ").trim().to_string(),
+            percent: n("capacity")?,
+            health: full("energy").or_else(|| full("charge")),
+            charges: n("cycle_count").filter(|c| *c > 0.0).map(|c| c as u64),
+            state: text(d.join("status")),
+        })
+    }).collect()
 }
 
 pub fn uptime() -> f64 {
@@ -500,6 +684,13 @@ pub struct Socket {
     pub inode: u64,
 }
 
+impl Socket {
+    /// Waits for connections from other computers.
+    pub fn reachable(&self) -> bool {
+        self.state == "LISTEN" && !["127.", "[::1]", "::1", "[::ffff:127.", "::ffff:127."].iter().any(|own| self.local.starts_with(own))
+    }
+}
+
 fn address(hex: &str) -> Option<String> {
     let (ip, port) = hex.split_once(':')?;
     let port = u16::from_str_radix(port, 16).ok()?;
@@ -611,6 +802,22 @@ mod tests {
         assert_eq!(d.len(), 1);
         assert_eq!((d[0].device.as_str(), d[0].model.as_str(), d[0].healthy, d[0].hours, d[0].spins), ("n", "Fast", Some(true), Some(12), false));
         assert!((d[0].temperature.unwrap() - 26.85).abs() < 0.01);
+    }
+
+    #[test]
+    fn reads_the_name_of_a_card() {
+        let t = "00:02.0 \"VGA compatible controller\" \"Intel Corporation\" \"UHD Graphics 630\" -r03 -p00 \"Maker\" \"X\"\n";
+        assert_eq!(parse_card(t).as_deref(), Some("Intel Corporation UHD Graphics 630"));
+        assert_eq!(parse_card(""), None);
+    }
+
+    #[test]
+    fn reads_nvidia() {
+        let g = parse_nvidia("GeForce RTX 4060, 37, 1024, 8188, 61, 88.5, 2100, 3105\n", Graphics { screens: vec!["DP-1".into()], ..Graphics::default() });
+        assert_eq!((g.name.as_str(), g.busy, g.heat, g.watt, g.mhz), ("GeForce RTX 4060", Some(37.0), Some(61.0), Some(88.5), Some((2100.0, 3105.0))));
+        assert_eq!((g.memory.unwrap().0, g.screens.len()), (1073741824.0, 1));
+        assert_eq!(parse_nvidia("X, [N/A], 1, 2, [N/A], [N/A], 1, 2", Graphics::default()).busy, None);
+        assert!(natural("Core 10") > natural("Core 9"));
     }
 
     #[test]

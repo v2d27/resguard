@@ -5,7 +5,7 @@ use super::{App, duration, model, post, short_duration, update_model};
 use crate::act::Act;
 use crate::config::Kind;
 use crate::connections::{self, Connection, Hop, Port};
-use crate::hardware::{self as hw, Computer, Cpu, Details, DiskSpeed, Drive, Interface, Memory, Socket, Volume};
+use crate::hardware::{self as hw, Computer, Cpu, Details, DiskSpeed, Battery, Drive, Graphics, Interface, Memory, Sensor, Socket, Volume};
 use crate::history::{self, History, Row, state_dir};
 use crate::i18n::{tr, trf};
 use crate::processes::{self, Growth, ProcessSampler};
@@ -37,6 +37,23 @@ struct Slow {
     not_mounted: Vec<(String, String, String, f64)>,
     connections: Vec<Connection>,
     firewall: Option<bool>,
+    graphics: Vec<Graphics>,
+    graphics_at: Option<Instant>,
+    sensors: Vec<Sensor>,
+    batteries: Vec<Battery>,
+}
+
+/// Everything that waits for a connection, and its program.
+pub fn owners_of_ports() -> Vec<(Socket, String)> {
+    let owners = hw::socket_owners();
+    let mut ports: Vec<_> = hw::sockets().into_iter().filter(|s| s.state == "LISTEN").collect();
+    ports.sort_by_key(|s| (!s.tcp, s.local.rsplit(':').next().and_then(|p| p.parse::<u16>().ok())));
+    let owner = |p: &Socket| owners.get(&p.inode).map(|pid| format!("{} ({pid})", name_of(*pid))).unwrap_or_default();
+    ports.into_iter().map(|p| { let o = owner(&p); (p, o) }).collect()
+}
+
+fn name_of(pid: i32) -> String {
+    std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default().trim().to_string()
 }
 
 pub struct Performance {
@@ -46,7 +63,7 @@ pub struct Performance {
     /// Rows of the chosen time, and the time.
     rows: Vec<Row>,
     span: (i64, i64),
-    part: i32,
+    pub part: i32,
     range: i32,
     details: Details,
     cpu: Cpu,
@@ -54,7 +71,9 @@ pub struct Performance {
     speed: HashMap<String, DiskSpeed>,
     slow: Slow,
     slow_at: Option<Instant>,
-    computer: Computer,
+    /// The part that is asked for now.
+    slow_busy: Option<i32>,
+    pub computer: Computer,
     pub services: Option<(usize, usize)>,
     pub growth: Growth,
 }
@@ -75,6 +94,7 @@ impl Default for Performance {
             speed: HashMap::new(),
             slow: Slow::default(),
             slow_at: None,
+            slow_busy: None,
             computer: hw::computer(),
             services: None,
             growth: Growth::default(),
@@ -109,6 +129,37 @@ fn per_second(v: f64) -> String {
 
 fn speed(v: f64) -> String {
     charts::text(v as f32, Unit::Speed)
+}
+
+/// Names of the kernel for the parts of a computer.
+fn chip_name(chip: &str) -> String {
+    match chip {
+        "coretemp" | "k10temp" | "zenpower" | "cpu_thermal" => tr("Processor"),
+        "nvme" => "SSD (NVMe)".into(),
+        "drivetemp" => tr("Disk"),
+        "amdgpu" | "radeon" | "nouveau" | "i915" | "xe" => tr("Graphics card"),
+        "acpitz" => tr("Main board"),
+        c if c.starts_with("pch_") => tr("Main board"),
+        c if c.starts_with("iwlwifi") => tr("Wi-Fi"),
+        c if c.starts_with("BAT") => tr("Battery"),
+        _ => tr("Other sensors"),
+    }
+}
+
+fn graphics_facts(g: &Graphics) -> Group {
+    let busy = match (g.busy, g.slept) {
+        (Some(b), _) => format!("{b:.0}%"),
+        // The second look tells it.
+        (None, Some(_)) => "…".into(),
+        _ => tr("Not available"),
+    };
+    let mut f = vec![fact("Busy", busy)];
+    f.extend(g.mhz.map(|(now, most)| fact("Speed now", format!("{now:.0} / {most:.0} MHz"))));
+    f.push(g.memory.map_or(fact("Own memory", tr("Uses the one of the computer")), |(used, all)| fact("Own memory", trf("{} of {}", &[&size(used), &size(all)]))));
+    f.extend(g.heat.map(|t| alarm("Temperature", format!("{t:.0} °C"), heat(t))));
+    f.extend(g.watt.map(|w| fact("Power", format!("{w:.0} W"))));
+    f.push(fact("Screens", if g.screens.is_empty() { tr("None") } else { g.screens.join(", ") }));
+    group(g.name.clone(), String::new(), f)
 }
 
 fn heat(t: f64) -> i32 {
@@ -175,42 +226,45 @@ impl App {
 
     /// Everything that needs other programs or a look at all processes.
     fn ask_slow(&mut self) {
-        if self.performance.slow_at.is_some_and(|t| t.elapsed().as_secs() < 15) {
-            return;
-        }
-        self.performance.slow_at = Some(Instant::now());
         let part = self.performance.part;
-        if part < 2 {
+        // Numbers of sensors change all the time and are cheap to read.
+        let pause = if part > 3 { 2.5 } else { 15.0 };
+        if part < 2 || self.performance.slow_busy == Some(part) || self.performance.slow_at.is_some_and(|t| t.elapsed().as_secs_f64() < pause) {
             return;
         }
+        (self.performance.slow_at, self.performance.slow_busy) = (Some(Instant::now()), Some(part));
+        let old = &self.performance.slow;
+        let before = old.graphics_at.map(|t| (old.graphics.iter().map(|g| g.slept).collect(), t));
         std::thread::spawn(move || {
-            let name = |pid: i32| std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default().trim().to_string();
             let mut s = Slow::default();
             if part == 2 {
                 s.drives = hw::drives();
                 s.volumes = hw::volumes();
                 s.not_mounted = hw::not_mounted();
                 s.arrays = hw::arrays();
-                s.deleted = hw::deleted_but_open().into_iter().take(10).map(|(pid, f, n)| (format!("{} ({pid})", name(pid)), f, n)).collect();
+                s.deleted = hw::deleted_but_open().into_iter().take(10).map(|(pid, f, n)| (format!("{} ({pid})", name_of(pid)), f, n)).collect();
                 let now = history::now();
                 s.days_until_full = history::days_until_full(&History::new(state_dir().join("history")).load(now - 30 * 86400, now));
+            } else if part == 4 {
+                s.graphics = hw::graphics(before);
+                s.graphics_at = Some(Instant::now());
+            } else if part == 5 {
+                s.sensors = hw::all_sensors();
+                s.batteries = hw::batteries();
             } else {
                 s.interfaces = hw::interfaces();
                 s.connections = connections::list();
                 s.firewall = connections::firewall();
                 s.routes = hw::routes();
                 s.dns = hw::dns();
-                let owners = hw::socket_owners();
-                let mut ports: Vec<_> = hw::sockets().into_iter().filter(|s| s.state == "LISTEN").collect();
-                ports.sort_by_key(|s| (!s.tcp, s.local.rsplit(':').next().and_then(|p| p.parse::<u16>().ok())));
-                s.ports = ports.into_iter().map(|p| {
-                    let owner = owners.get(&p.inode).map(|pid| format!("{} ({pid})", name(*pid))).unwrap_or_default();
-                    (p, owner)
-                }).collect();
+                s.ports = owners_of_ports();
             }
             post(move |a| {
-                a.performance.slow = s;
-                a.show_performance();
+                // Another part was opened in the meantime.
+                if a.performance.part == part {
+                    (a.performance.slow, a.performance.slow_busy) = (s, None);
+                    a.show_performance();
+                }
             });
         });
     }
@@ -285,6 +339,14 @@ impl App {
                 vec![chart(1, "Disk traffic", &[("Read", READ), ("Write", WRITE)], Unit::Speed, None),
                     chart(2, "Space in use on the main disk", &[("In use", vitals::DISK)], Unit::Percent, self.levels(Kind::Disk))]
             }
+            4 => {
+                groups = p.slow.graphics.iter().map(graphics_facts).collect();
+                vec![]
+            }
+            5 => {
+                groups = self.sensor_facts();
+                vec![]
+            }
             _ => {
                 groups.extend(self.network_facts());
                 let kind = |c: &Connection| match c.kind.as_str() { "ethernet" => tr("Cable"), "wireless" => tr("Wi-Fi"), "vpn" | "wireguard" => "VPN".into(), k => k.to_string() };
@@ -329,6 +391,31 @@ impl App {
         group(pc.processor.clone(), trf("{} cores, {} threads", &[&pc.cores.to_string(), &pc.threads.to_string()]), f)
     }
 
+    fn sensor_facts(&self) -> Vec<Group> {
+        let s = &self.performance.slow;
+        let mut g: Vec<Group> = s.batteries.iter().map(|b| {
+            let health = b.health.map_or(fact("Holds of a new one", tr("Not available")), |h| alarm("Holds of a new one", format!("{h:.0}%"), (h < 60.0) as i32));
+            let state = match b.state.as_str() { "Charging" => tr("Charging"), "Discharging" => tr("In use"), "Full" => tr("Full"), _ => tr("Not charging") };
+            let mut f = vec![fact("Charge", format!("{:.0}%", b.percent)), fact("State", state), health];
+            f.extend(b.charges.map(|n| fact("Charged so far", trf("{} times", &[&n.to_string()]))));
+            group(tr("Battery"), b.name.clone(), f)
+        }).collect();
+        for chip in s.sensors.chunk_by(|a, b| a.chip == b.chip) {
+            let facts = chip.iter().take(60).map(|x| {
+                let value = match x.unit {
+                    hw::Unit::Heat => format!("{:.0} °C", x.value),
+                    hw::Unit::Speed => format!("{:.0} rpm", x.value),
+                    hw::Unit::Volt => format!("{:.2} V", x.value),
+                    hw::Unit::Watt => format!("{:.1} W", x.value),
+                    hw::Unit::Ampere => format!("{:.2} A", x.value),
+                };
+                Fact { name: x.name.as_str().into(), value: value.into(), level: x.high.is_some_and(|h| x.value >= h) as i32 }
+            });
+            g.push(group(chip_name(&chip[0].chip), chip[0].chip.clone(), facts.collect()));
+        }
+        g
+    }
+
     fn memory_facts(&self) -> [Group; 2] {
         let m = &self.performance.memory;
         let s = |b: u64| size(b as f64);
@@ -343,6 +430,10 @@ impl App {
                 fact("Buffers", s(m.buffers)),
                 fact("Shared between programs", s(m.shared)),
                 fact("Programs waiting for memory", trf("{} of the time", &[&format!("{:.0}%", m.waiting)])),
+                match hw::memory_errors() {
+                    Some((repaired, not)) => alarm("Memory errors", trf("{} repaired, {} not repaired", &[&repaired.to_string(), &not.to_string()]), if not > 0 { 2 } else { (repaired > 0) as i32 }),
+                    None => fact("Memory errors", tr("This memory has no check (ECC)")),
+                },
                 alarm("Programs closed by Ubuntu", trf("{} since the start", &[&m.killed.to_string()]), (m.killed > 0) as i32),
             ]),
             group(tr("Swap"), tr("Disk space used as memory. Steady traffic here makes the computer slow."), vec![

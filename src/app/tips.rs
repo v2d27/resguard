@@ -1,6 +1,7 @@
 //! Warnings: the small window under the taskbar, notifications of Ubuntu, and silence for some hours.
 
 use super::{App, NEXT_IS_TIP, heading, post, shown_name, update_model, with};
+use crate::checks::Problem;
 use crate::config::{Kind, Metric};
 use crate::history::{clock, date, now, state_dir};
 use crate::i18n::{self, tr, trf};
@@ -20,8 +21,10 @@ const SILENCES: [u64; 5] = [60, 120, 240, 480, 1440];
 /// One warning in the window.
 #[derive(Clone)]
 pub struct Note {
-    /// Position in `metrics`.
-    metric: usize,
+    /// Position in `metrics`; `None` for a problem that is no value.
+    metric: Option<usize>,
+    /// Tells such problems apart.
+    key: String,
     view: NoteView,
     page: i32,
 }
@@ -160,7 +163,25 @@ impl App {
         if new.iter().any(|(i, _)| self.config.metrics.0.get(*i).is_some_and(|m| about_apps(m.kind))) {
             self.apps = self.app_sampler.read(&self.config.general.app_names);
         }
-        let notes: Vec<Note> = new.iter().filter_map(|(i, l)| self.note(*i, *l)).collect();
+        let notes = new.iter().filter_map(|(i, l)| self.note(*i, *l)).collect();
+        self.tell(notes);
+    }
+
+    pub(super) fn warn_problems(&mut self, new: Vec<Problem>) {
+        if new.is_empty() {
+            return;
+        }
+        let about = |p: Problem| Note {
+            metric: None,
+            key: p.key,
+            page: p.page,
+            // No bar and no number.
+            view: NoteView { title: p.title.into(), detail: p.detail.into(), page_text: tr("See details").into(), percent: -1.0, level: p.level as i32, ..NoteView::default() },
+        };
+        self.tell(new.into_iter().map(about).collect());
+    }
+
+    fn tell(&mut self, notes: Vec<Note>) {
         for n in &notes {
             let l = if n.view.level == Level::Critical as i32 { Level::Critical } else { Level::Warn };
             self.describe_warning(l, format!("{}. {}", n.view.title, n.view.detail));
@@ -170,11 +191,11 @@ impl App {
         }
         if self.config.alerts.tooltip {
             for n in notes {
-                self.tips.notes.retain(|o| o.metric != n.metric);
+                self.tips.notes.retain(|o| (o.metric, &o.key) != (n.metric, &n.key));
                 self.tips.notes.push(n);
             }
             // The worst first, otherwise in the order of the settings.
-            self.tips.notes.sort_by_key(|n| (-n.view.level, n.metric));
+            self.tips.notes.sort_by_key(|n| (-n.view.level, n.metric.unwrap_or(usize::MAX)));
             self.show_tip();
             self.hide_later();
         }
@@ -186,14 +207,14 @@ impl App {
         let (page, page_text) = match m.kind {
             Kind::Disk => (4, tr("Free space")),
             Kind::Io => (0, tr("See details")),
-            Kind::Download | Kind::Upload => (7, tr("See details")),
+            Kind::Download | Kind::Upload => (73, tr("See details")),
             _ => (6, tr("See processes")),
         };
         let view = NoteView {
             title: heading(m, l).into(), detail: detail(m, r).into(), apps: self.heaviest(m.kind).into(), page_text: page_text.into(),
             percent: r.percent as f32, level: l as i32,
         };
-        Some(Note { metric: i, view, page })
+        Some(Note { metric: Some(i), key: String::new(), view, page })
     }
 
     fn heaviest(&self, kind: Kind) -> String {
@@ -253,7 +274,7 @@ impl App {
     /// Two values changed their places.
     pub(super) fn swap_warnings(&mut self, i: usize, j: usize) {
         for n in &mut self.tips.notes {
-            n.metric = if n.metric == i { j } else if n.metric == j { i } else { n.metric };
+            n.metric = n.metric.map(|m| if m == i { j } else if m == j { i } else { m });
         }
     }
 
@@ -284,7 +305,7 @@ impl App {
         }
         let mut notes = std::mem::take(&mut self.tips.notes);
         for n in &mut notes {
-            let (Some(m), Some(r)) = (self.config.metrics.0.get(n.metric), self.readings.get(n.metric)) else { continue };
+            let (Some(m), Some(r)) = (n.metric.and_then(|i| self.config.metrics.0.get(i)), n.metric.and_then(|i| self.readings.get(i))) else { continue };
             n.view.percent = r.percent as f32;
             n.view.level = (level_of(r, m) as i32).max(Level::Warn as i32);
             n.view.detail = detail(m, r).into();

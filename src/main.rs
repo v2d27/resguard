@@ -4,9 +4,11 @@ mod act;
 mod alerts;
 mod app;
 mod auto;
+mod checks;
 mod cleaning;
 mod config;
 mod connections;
+mod diagnosis;
 mod docker;
 mod duplicates;
 mod events;
@@ -21,6 +23,7 @@ mod memory;
 mod network;
 mod processes;
 mod sample;
+mod security;
 mod services;
 mod system;
 mod tray;
@@ -41,8 +44,9 @@ pub const VERSION: &str = env!("RESGUARD_VERSION");
 const HELP: &str = "Resguard - resource monitor and limiter for the Ubuntu taskbar
 
   resguard                 start in the taskbar (or open the window when it runs already)
-  resguard open [0-10]     open the window on a page (6 = processes, 7 = performance,
-                           8 = services, 9 = logs, 10 = automatic actions)
+  resguard open [0-14]     open the window on a page (6 = processes, 7 = performance,
+                           8 = services, 9 = logs, 10 = actions, 13 = security,
+                           14 = why is it slow)
   resguard toggle          switch between percentage and used / maximum
   resguard status          print the taskbar text
   resguard test-warning    show a test warning

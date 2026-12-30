@@ -17,6 +17,10 @@ Resguard watches and controls **one Ubuntu desktop**. This list shows what it ca
 | History | Stored for 30 days, average and highest value, when the disk is full, CSV and JSON |
 | Limits, automatic actions | Per group of apps; end or pause above a level, after a countdown |
 | Actions | Preview, result and undo for every change |
+| Security | Logins, wrong passwords, use of `sudo`, open ports, firewall, certificates that run out |
+| Diagnosis | Reasons why the computer is slow, a report to share without private data |
+| Warnings | Usage, disk health, failed services, heat, certificates; silence for some hours |
+| Graphics card, sensors | Use, speed, memory, temperature, power; all sensors, battery, memory errors |
 | Docker | Containers and their logs, images, volumes |
 | Cleaning | Scan on request. Caches, Docker, logs, packages, old snaps, temporary files, developer folders |
 
@@ -26,13 +30,6 @@ choosing table columns, PDF reports.
 ## Next: management
 
 - A read-only mode
-
-## Later
-
-- Graphics card, memory errors, more sensors
-- Security: logins, sudo, firewall, certificates that run out
-- More warnings: disk health, failed services, temperature
-- Diagnosis: why is it slow, a report to share
 
 ## Some day
 

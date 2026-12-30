@@ -1,0 +1,58 @@
+import { LineEdit } from "std-widgets.slint";
+import { Theme, Body, Hint, Strong, Line, Action, Tabs } from "theme.slint";
+import { Api, Live } from "api.slint";
+import { Page, Facts, TableView, NumberRow } from "widgets.slint";
+
+export component SecurityPage inherits Page {
+    in-out property <int> part;
+    heading: @tr("Security");
+    intro: @tr("Who used this computer, what can be reached from outside, and what runs out.");
+    Facts { facts: Live.security-facts; }
+    Tabs {
+        options: [@tr("Logins"), @tr("Administrator rights"), @tr("Open to the network"), @tr("Certificates")]; current: root.part;
+        chosen(i) => { root.part = i; }
+    }
+    if Live.security-locked && root.part < 2: HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1; alignment: center;
+            Hint { text: @tr("Wrong passwords and the use of administrator rights are only shown to an administrator."); }
+        }
+        VerticalLayout { alignment: center; Action { text: @tr("Show with password"); enabled: !Live.security-asking; clicked => { Api.security-read(); } } }
+    }
+    if root.part == 0: VerticalLayout { spacing: 24px; for t in Live.logins: TableView { t: t; } }
+    if root.part == 1: VerticalLayout { spacing: 24px; for t in Live.admin-use: TableView { t: t; } }
+    if root.part == 2: VerticalLayout {
+        spacing: 24px;
+        for t in Live.reachable: TableView { t: t; }
+        HorizontalLayout { alignment: start; Action { text: @tr("Firewall settings"); clicked => { Api.show-page(73); } } }
+    }
+    if root.part == 3: VerticalLayout {
+        spacing: 14px;
+        VerticalLayout {
+            spacing: 6px;
+            Body { text: @tr("Also look at"); font-weight: 500; }
+            Hint { text: @tr("Files, folders or servers, with commas in between, for example example.org or example.org:8443. A server is asked once a day."); }
+            LineEdit { height: 32px; text: Live.certificate-list; placeholder-text: "example.org, ~/certificates"; accepted(t) => { Api.certificates-list(t); } }
+        }
+        NumberRow { label: @tr("Warn before the end"); unit: @tr("days"); minimum: 1; maximum: 365; value: Live.certificate-days; edited(v) => { Api.option("certificate-days", v); } }
+        if Live.certificates-loading: Hint { text: @tr("Loading…"); }
+        if !Live.certificates-loading && Live.certificates.length == 0: Hint { text: @tr("No own certificates found. The ones that come with Ubuntu are renewed by its updates."); }
+        VerticalLayout {
+            for c in Live.certificates: Rectangle {
+                height: 51px;
+                Line { y: 0; }
+                HorizontalLayout {
+                    spacing: 14px;
+                    VerticalLayout {
+                        horizontal-stretch: 1; alignment: center; spacing: 1px;
+                        Body { text: c.place; overflow: elide; min-width: 0px; }
+                        Hint { text: c.subject; overflow: elide; wrap: no-wrap; }
+                    }
+                    Body { text: c.until; width: 110px; vertical-alignment: center; }
+                    Body { text: c.left; width: 170px; horizontal-alignment: right; vertical-alignment: center; color: c.level > 0 ? Theme.level(c.level) : Theme.text; font-weight: c.level > 0 ? 600 : 400; }
+                }
+            }
+        }
+    }
+}

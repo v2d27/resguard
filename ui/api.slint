@@ -6,7 +6,7 @@ export struct MetricView {
     // -1 where nothing was measured
     history: [float],
 }
-// One warning in the small window.
+// One warning in the small window. percent -1: not about usage
 export struct NoteView { title: string, detail: string, apps: string, page-text: string, percent: float, level: int }
 // 0 name, 1 duration, 2 memory, 3 processor, -1 the usual order; up: smallest first
 export struct SortView { column: int, up: bool }
@@ -63,6 +63,8 @@ export struct FolderRow {
 export struct DuplicateRow { group: int, file: int, name: string, detail: string, size: string, chosen: bool }
 export struct ContainerView { id: string, name: string, image: string, state: string, level: int, running: bool, paused: bool, memory: string, cpu: string }
 export struct ImageView { id: string, name: string, detail: string, size: string, age: string, free: bool }
+export struct CertificateView { place: string, subject: string, until: string, left: string, level: int }
+export struct ReasonView { level: int, title: string, text: string, page: int }
 export struct ConnectionView { id: string, name: string, detail: string, active: bool }
 export struct UsageRow { name: string, path: string, size: string, share: float, folder: bool, note: string }
 
@@ -164,6 +166,13 @@ export global Api {
     callback container-do(string, string);
     callback image-remove(string);
 
+    callback security-read();
+    callback certificates-list(string);
+    callback diagnose();
+    callback report-save();
+    // Page, or 70 and the part of the Performance page
+    callback show-page(int);
+
     // device, on
     callback mount(string, bool);
     callback connection(string, bool);
@@ -192,7 +201,7 @@ export global Live {
     in property <string> update-state;
     in property <string> update-checked;
 
-    // 0 processor, 1 memory, 2 disks, 3 network
+    // 0 processor, 1 memory, 2 disks, 3 network, 4 graphics card, 5 sensors
     in-out property <int> part;
     in-out property <int> range;
     in property <[ChartView]> charts;
@@ -268,6 +277,29 @@ export global Live {
     in property <ContainerView> container;
     in property <[Fact]> container-facts;
     in property <string> container-log;
+
+    in property <[Fact]> security-facts;
+    in property <[Table]> logins;
+    in property <[Table]> admin-use;
+    in property <[Table]> reachable;
+    in property <[CertificateView]> certificates;
+    in property <bool> certificates-loading;
+    // A part needs the password; the question is open
+    in property <bool> security-locked;
+    in property <bool> security-asking;
+    in property <string> certificate-list;
+    in property <int> certificate-days: 14;
+
+    in property <bool> check-disk;
+    in property <bool> check-services;
+    in property <bool> check-heat;
+    in property <int> heat-limit: 95;
+    in property <bool> check-certificates;
+
+    // 0 nothing yet, 1 measuring, 2 done
+    in-out property <int> diagnosis-state;
+    in property <[ReasonView]> reasons;
+    in-out property <string> report;
 
     in property <[ConnectionView]> connections;
     // 0 not installed, 1 off, 2 on

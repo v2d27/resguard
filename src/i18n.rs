@@ -126,7 +126,7 @@ mod tests {
             for (i, l) in lines.iter().enumerate().filter(|(_, l)| ["table(", "chart(", "&[(\"", "[\""].iter().any(|m| l.contains(m)) && !l.contains("fn ")) {
                 let after = if l.trim_end().ends_with(',') { lines.get(i + 1).copied().unwrap_or("") } else { "" };
                 texts.extend([*l, after].iter().flat_map(|l| l.split('"').skip(1).step_by(2)).filter(|t| {
-                    !["Avg", "Loss%", "NotAuthorized", "Resguard", "ShowItems", "ManagedOOMMemoryPressureLimit", "Cargo.toml", "Pipfile", "GetManagedObjects", "RequiredBy", "Requires", "WantedBy", "Wants"].contains(t) && t.starts_with(|c: char| c.is_uppercase()) && t.contains(|c: char| c.is_lowercase())
+                    !["Package id", "Tctl", "Tdie", "NOT in sudoers", "JanFebMarAprMayJunJulAugSepOctNovDec", "Avg", "Loss%", "NotAuthorized", "Resguard", "ShowItems", "ManagedOOMMemoryPressureLimit", "Cargo.toml", "Pipfile", "GetManagedObjects", "RequiredBy", "Requires", "WantedBy", "Wants"].contains(t) && t.starts_with(|c: char| c.is_uppercase()) && t.contains(|c: char| c.is_lowercase())
                 }).map(String::from));
             }
         }

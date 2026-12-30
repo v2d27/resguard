@@ -9,6 +9,8 @@ mod cleaning;
 mod docker_page;
 #[path = "app/duplicates.rs"]
 mod duplicates_page;
+#[path = "app/diagnosis.rs"]
+mod diagnosis_page;
 #[path = "app/disk.rs"]
 mod disk_page;
 #[path = "app/logs.rs"]
@@ -20,6 +22,8 @@ mod tips;
 mod process_page;
 #[path = "app/services.rs"]
 mod services_page;
+#[path = "app/security.rs"]
+mod security_page;
 
 use crate::alerts::State;
 use crate::config::{Config, Format, Gesture, Kind, Labels, Metric};
@@ -102,6 +106,8 @@ pub struct App {
     disk: disk_page::Disk,
     duplicates: duplicates_page::Duplicates,
     docker: docker_page::Docker,
+    security: security_page::Security,
+    watcher: crate::checks::Watcher,
     acting: acting::Acting,
     auto: actions::Auto,
     events: Events,
@@ -235,6 +241,8 @@ pub fn start(open: Option<i32>) -> Result<(), String> {
         disk: disk_page::Disk::default(),
         duplicates: Default::default(),
         docker: Default::default(),
+        security: Default::default(),
+        watcher: Default::default(),
         acting: Default::default(),
         auto: actions::Auto::default(),
         events: Events::load(crate::history::state_dir().join("events.jsonl")),
@@ -288,6 +296,7 @@ impl App {
         self.measure();
         self.update_tray();
         self.check_alerts();
+        self.check_problems();
         self.step_actions();
         let due = self
             .limits_at
@@ -585,7 +594,10 @@ impl App {
         }
     }
 
+    /// 70 to 75 are the parts of the Performance page.
     fn open(&mut self, tab: i32) {
+        let part = (70..76).contains(&tab).then_some(tab - 70);
+        let tab = if part.is_some() { 7 } else { tab };
         if self.window.is_none() {
             let w = match Dashboard::new() {
                 Ok(w) => w,
@@ -607,6 +619,10 @@ impl App {
             self.show_all();
         }
         self.close_question();
+        if let (Some(w), Some(part)) = (&self.window, part) {
+            w.global::<Live>().set_part(part);
+            self.performance.part = part;
+        }
         if let Some(w) = &self.window {
             // 3 was a page of its own before it became a part of the settings.
             w.set_settings_tab(match tab { 3 => 1, 11 => 2, _ => 0 });
@@ -632,6 +648,7 @@ impl App {
         self.opened = process_page::Opened::default();
         self.logs = logs_page::Logs::default();
         self.docker = docker_page::Docker::default();
+        self.security = security_page::Security::default();
         self.close_question();
         self.restart_tick();
     }
@@ -671,6 +688,8 @@ impl App {
                 self.step_actions();
             }
             12 => self.load_docker(false),
+            13 => self.open_security(),
+            14 => self.open_diagnosis(),
             3 => {
                 self.load_system();
                 self.show_system();
@@ -941,6 +960,14 @@ impl App {
         w.set_alerts_on(a.enabled);
         w.set_tooltip_on(a.tooltip);
         w.set_notification_on(a.notification);
+        let k = &c.checks;
+        live.set_check_disk(k.disk_health);
+        live.set_check_services(k.failed_services);
+        live.set_check_heat(k.temperature);
+        live.set_heat_limit(k.temperature_limit as i32);
+        live.set_check_certificates(k.certificates);
+        live.set_certificate_days(k.certificate_days as i32);
+        live.set_certificate_list(k.certificate_list.join(", ").into());
         w.set_keep_limits(c.limits.keep_on_exit);
         w.set_autostart(units::run("systemctl", &["--user", "is-enabled", SERVICE]).is_ok());
         w.set_config_path(self.path.display().to_string().into());
@@ -977,6 +1004,12 @@ impl App {
             }
             "keep-limits" => c.limits.keep_on_exit = on,
             "countdown" => c.actions.countdown_secs = n,
+            "check-disk" => c.checks.disk_health = on,
+            "check-services" => c.checks.failed_services = on,
+            "check-heat" => c.checks.temperature = on,
+            "heat-limit" => c.checks.temperature_limit = v as f64,
+            "check-certificates" => c.checks.certificates = on,
+            "certificate-days" => c.checks.certificate_days = n as u32,
             "rest" => c.actions.rest_secs = n,
             "history" => c.history.enabled = on,
             "history-days" => c.history.keep_days = n as u32,
@@ -1132,7 +1165,7 @@ fn shown_name(a: &RunningApp) -> String {
     }
 }
 
-fn duration(secs: f64) -> String {
+pub fn duration(secs: f64) -> String {
     let m = (secs / 60.0) as u64;
     match m {
         0 => tr("less than a minute"),
@@ -1201,6 +1234,8 @@ fn connect(w: &Dashboard) {
     disk_page::connect(w);
     duplicates_page::connect(w);
     docker_page::connect(w);
+    security_page::connect(w);
+    diagnosis_page::connect(w);
     acting::connect(w);
     actions::connect(w);
     sorting::connect(w);
@@ -1775,7 +1810,8 @@ mod tests {
         // Page, part of the page, only symbols in the sidebar.
         let pages = [
             ("overview", 0, 0, false), ("overview-collapsed", 0, 0, true), ("performance", 7, 0, false), ("performance-disks", 7, 2, false),
-            ("processes", 6, 0, false), ("process", 6, 1, false), ("services", 8, 0, false), ("logs", 9, 0, false), ("limits", 1, 0, false),
+            ("processes", 6, 0, false), ("process", 6, 1, false), ("services", 8, 0, false), ("logs", 9, 0, false), ("security", 13, 0, false), ("certificates", 13, 3, false), ("why-slow", 14, 0, false), ("graphics-card", 7, 4, false), ("sensors", 7, 5, false),
+            ("limits", 1, 0, false),
             ("warnings", 2, 0, false), ("actions-done", 10, 0, false), ("actions", 10, 1, false), ("docker", 12, 0, false), ("disk-space", 4, 0, false), ("developer-folders", 4, 1, false),
             ("largest-files", 4, 2, false), ("duplicate-files", 4, 3, false), ("settings", 5, 0, false), ("settings-system", 5, 1, false), ("about", 5, 2, false),
         ];
@@ -1785,6 +1821,7 @@ mod tests {
             w.set_settings_tab(part);
             w.set_disk_tab(part);
             w.set_actions_tab(part);
+            w.set_security_tab(part);
             let live = w.global::<Live>();
             live.set_process_open(part);
             if tab == 7 {
@@ -1796,9 +1833,14 @@ mod tests {
                 } else {
                     live.set_volumes(model(vec![]));
                 }
+                if part > 3 {
+                    live.set_cores(model(vec![]));
+                    live.set_tables(model(vec![]));
+                    live.set_groups(model(made_up_sensors(part == 4)));
+                }
             }
             live.set_part(part);
-            live.set_charts(model(if part == 2 { vec![traffic.clone()] } else { vec![processor.clone()] }));
+            live.set_charts(model(if part > 3 { vec![] } else if part == 2 { vec![traffic.clone()] } else { vec![processor.clone()] }));
             w.set_collapsed(collapsed);
             w.set_upgrade(collapsed);
             w.set_check_updates(true);
@@ -1830,6 +1872,21 @@ mod tests {
             save(&format!("warning-window-{theme}"), size);
             t.hide().unwrap();
         }
+    }
+
+    fn made_up_sensors(card: bool) -> Vec<crate::Group> {
+        use performance::fact;
+        let group = |heading: &str, help: &str, facts| crate::Group { heading: heading.into(), help: help.into(), facts: model(facts) };
+        if card {
+            return vec![group("Example graphics 4060", "", vec![fact("Busy", "37%"), fact("Speed now", "2100 / 3105 MHz"), fact("Own memory", "1.9 GB of 8.0 GB"),
+                fact("Temperature", "61 °C"), fact("Power", "88 W"), fact("Screens", "DP-1, HDMI-A-1")])];
+        }
+        vec![
+            group("Battery", "Example", vec![fact("Charge", "82%"), fact("State", "In use"), fact("Holds of a new one", "91%"), fact("Charged so far", "143 times")]),
+            group("Processor", "coretemp", vec![fact("Package id 0", "61 °C"), fact("Core 0", "58 °C"), fact("Core 1", "61 °C"), fact("Core 2", "57 °C"), fact("Core 3", "59 °C")]),
+            group("SSD (NVMe)", "nvme", vec![fact("Composite", "44 °C")]),
+            group("Other sensors", "example", vec![fact("fan1", "2140 rpm"), fact("fan2", "1980 rpm")]),
+        ]
     }
 
     fn made_up_pages(w: &Dashboard) {
@@ -1929,6 +1986,34 @@ mod tests {
         live.set_duplicates_total("10 GB are used more than once.".into());
         live.set_duplicates_chosen("3 chosen, frees about 10 GB".into());
         w.set_has_docker(true);
+        let mut facts = vec![fact("Firewall", "On"), fact("Open to the network", "2 ports"), fact("Administrators", "anna"),
+            fact("Wrong passwords", "3"), fact("Use of administrator rights", "12 in 30 days"), fact("Certificates that run out soon", "1")];
+        facts[5].level = 1;
+        live.set_security_facts(model(facts));
+        live.set_logins(model(vec![
+            table("Wrong passwords", "Many of them from one address mean that somebody is guessing.", ["Account", "From", "Time", ""], vec![
+                cells("admin", "203.0.113.9", "2026-12-29 03:12", ""), cells("root", "203.0.113.9", "2026-12-29 03:12", ""), cells("anna", "tty2", "2026-12-28 09:01", ""),
+            ]),
+            table("Logins", "", ["Account", "From", "Since", "Until"], vec![
+                cells("anna", "tty2", "2026-12-29 08:04", "still on"), cells("The computer was started", "", "2026-12-29 08:03", ""),
+                cells("anna", "192.0.2.17", "2026-12-28 19:40", "20:15"), cells("anna", "tty2", "2026-12-28 09:02", "18:31"),
+            ]),
+        ]));
+        let certificate = |place: &str, subject: &str, until: &str, left: &str, level| crate::CertificateView { place: place.into(), subject: subject.into(), until: until.into(), left: left.into(), level };
+        live.set_certificates(model(vec![
+            certificate("shop.example.org", "shop.example.org", "2027-01-08", "10 days left", 1),
+            certificate("/etc/ssl/localcerts/mail.pem", "mail.example.org", "2027-03-27", "88 days left", 0),
+        ]));
+        live.set_certificate_list("shop.example.org".into());
+        let reason = |level, title: &str, text: &str, page| crate::ReasonView { level, title: title.into(), text: text.into(), page };
+        live.set_reasons(model(vec![
+            reason(2, "There is not enough memory", "Ubuntu moves memory to the disk and back, which is many times slower. The biggest: chrome 4.2 GB, code 2.6 GB, node 2.1 GB. End what you do not need.", 6),
+            reason(1, "The disk cannot keep up", "Something had to wait for it 31% of the last minute. nvme0n1 is busy 88% of the time, a request takes 14 ms.", 72),
+            reason(0, "Services that failed: 1", "backup.service", 8),
+        ]));
+        live.set_report("Resguard 20261229-1402  2026-12-29 14:02\nUbuntu 24.04.4 LTS, Linux 7.0.0-44-generic\nExample 14\n8 × 3.2 GHz, 4 cores, 8 threads\n\nWhat was found\n- There is not enough memory. Ubuntu moves memory to the disk and back, which is many times slower.\n- The disk cannot keep up. Something had to wait for it 31% of the last minute.\n\nMeasured\nProcessor: 41%, load 5.2, 2.9 / 4.3 GHz, 61 °C\nMemory: 14.9 GB / 15.6 GB\nSwap: 3.1 GB / 4.0 GB, 42 MB/s".into());
+        live.set_diagnosis_state(2);
+        (live.set_check_disk(true), live.set_check_services(true), live.set_check_heat(true), live.set_check_certificates(true));
         let container = |name: &str, image: &str, state: &str, level, memory: &str, cpu: &str| crate::ContainerView {
             id: name.into(), name: name.into(), image: image.into(), state: state.into(), level, running: !memory.is_empty(), memory: memory.into(), cpu: cpu.into(), ..Default::default()
         };

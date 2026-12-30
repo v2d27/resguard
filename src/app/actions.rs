@@ -282,7 +282,7 @@ impl App {
     }
 }
 
-fn split(t: &str) -> Vec<String> {
+pub fn split(t: &str) -> Vec<String> {
     t.split(',').map(str::trim).filter(|p| !p.is_empty()).map(String::from).collect()
 }
 

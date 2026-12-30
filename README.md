@@ -11,6 +11,7 @@ end or limit what takes too much, and clean up what developer tools leave behind
 | ![Performance, dark](docs/images/performance-dark.png) | ![Performance, light](docs/images/performance-light.png) |
 | ![Processes, dark](docs/images/processes-dark.png) | ![Processes, light](docs/images/processes-light.png) |
 | ![Developer folders, dark](docs/images/developer-folders-dark.png) | ![Developer folders, light](docs/images/developer-folders-light.png) |
+| ![Why is it slow, dark](docs/images/why-slow-dark.png) | ![Why is it slow, light](docs/images/why-slow-light.png) |
 | ![Warnings, dark](docs/images/warning-window-dark.png) | ![Warnings, light](docs/images/warning-window-light.png) |
 | ![Automatic actions, dark](docs/images/actions-dark.png) | ![Automatic actions, light](docs/images/actions-light.png) |
 
@@ -40,8 +41,10 @@ curl -fsSL https://github.com/v2d27/resguard/releases/latest/download/install.sh
 
 | Page | For |
 |---|---|
-| **Performance** | Charts of processor, memory, disks and network, now or up to 30 days back; mount disks, test and switch connections |
+| **Overview** | Everything at a glance, and "Why is it slow?" with a report to share |
+| **Performance** | Charts of processor, memory, disks and network, now or up to 30 days back; graphics card, sensors; mount disks, test and switch connections |
 | **Processes**, **Services**, **Logs** | See what runs, end or restart it, find out what went wrong |
+| **Security** | Logins, use of administrator rights, open ports, certificates that run out |
 | **Limits** | Keep apps within bounds |
 | **Actions** | Everything you changed, with undo. End or pause a process by itself when usage stays too high, after a countdown you can stop |
 | **Disk cleanup** | Clean the whole computer: caches, Docker, old logs, snap versions, `node_modules`, `.terraform`, Python environments; find the largest and duplicate files |

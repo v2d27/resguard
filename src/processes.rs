@@ -363,6 +363,12 @@ impl Growth {
         }
     }
 
+    /// Programs that need more and more.
+    pub fn names(&self) -> Vec<String> {
+        let name = |id: &Id| Some(read_to_string(format!("/proc/{}/comm", id.pid)).ok()?.trim().to_string());
+        self.seen.keys().filter(|id| self.is_growing(**id)).filter_map(name).collect()
+    }
+
     pub fn is_growing(&self, id: Id) -> bool {
         self.seen.get(&id).is_some_and(|v| {
             let (first, last) = (v[0], v[v.len() - 1]);

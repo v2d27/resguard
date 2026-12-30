@@ -9,6 +9,7 @@ pub struct Config {
     pub general: General,
     pub panel: Panel,
     pub alerts: Alerts,
+    pub checks: Checks,
     pub metrics: Metrics,
     pub limits: Limits,
     pub system: System,
@@ -116,6 +117,31 @@ pub struct Alerts {
     pub corner: String,
     pub margin_x: i32,
     pub margin_y: i32,
+}
+
+/// Warnings about something else than usage.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Checks {
+    pub disk_health: bool,
+    pub failed_services: bool,
+    pub temperature: bool,
+    /// °C of the processor.
+    pub temperature_limit: f64,
+    pub certificates: bool,
+    /// Warn so many days before the end.
+    pub certificate_days: u32,
+    /// Files, folders, and servers like `example.org` or `example.org:8443`.
+    pub certificate_list: Vec<String>,
+}
+
+impl Default for Checks {
+    fn default() -> Self {
+        Self {
+            disk_health: true, failed_services: true, temperature: true, temperature_limit: 95.0,
+            certificates: true, certificate_days: 14, certificate_list: vec![],
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -828,6 +854,10 @@ impl Config {
         self.general.top_apps = self.general.top_apps.clamp(1, 50);
         self.alerts.visible_secs = self.alerts.visible_secs.clamp(2, 600);
         self.alerts.repeat_minutes = self.alerts.repeat_minutes.max(1);
+        let c = &mut self.checks;
+        c.temperature_limit = if c.temperature_limit.is_finite() { c.temperature_limit.clamp(50.0, 120.0) } else { 95.0 };
+        c.certificate_days = c.certificate_days.clamp(1, 365);
+        c.certificate_list.truncate(50);
         self.limits.reapply_secs = self.limits.reapply_secs.clamp(2, 3600);
         for m in &mut self.metrics.0 {
             m.speed = m.speed.min(400_000);

@@ -44,6 +44,20 @@ first, because a full line is normal during a big download. The speed is the one
 the internet connection is slower (`speed` of the metric, in Mbit/s). Wi-Fi cards do not tell their speed, so there are no
 warnings on Wi-Fi until you enter it, and the chart takes 100 Mbit/s as 100%.
 
+**Other problems** (Warnings page, section `checks` of the settings file):
+
+- **Disks** that report a problem (SMART) and **services** that failed: asked every 10 minutes. What had failed before
+  Resguard started is no news and only shown on the Overview page. A broken disk is told once a day.
+- **Heat:** the processor is at 95 °C or more for over a minute. The level can be changed.
+- **Certificates** that run out within 14 days, see [Security](#security). Looked at once a day.
+
+## Why is it slow?
+
+The button on the Overview page measures for two seconds, looks at the last minute and names the reasons, the worst first:
+memory, processor, disk, heat, a power mode that is too low, a full or broken disk, programs that only grow, services that failed.
+Each has a link to the page that helps. Below is a **report to share**. It leaves out your name, the name of the computer,
+addresses, files and other disks; names of programs are in it. Nothing is sent: copy it or save it to Downloads.
+
 ## Performance
 
 Charts for the processor, memory, disks and network. "Live" shows the last minutes; the other choices show stored
@@ -54,6 +68,11 @@ critical level from the Warnings page.
   this computer. Settings > General sets the number of days or switches it off, and saves everything as CSV or JSON.
 - **Disks** also shows the health of a disk, when it will be full (from the last weeks), and deleted files that a
   program still holds open.
+- **Memory** shows errors that the memory repaired or not, when it has a check for them (ECC).
+- **Graphics card:** use, speed, own memory, temperature, power and screens. Intel and AMD through the kernel, NVIDIA
+  through `nvidia-smi` of its driver. What a card does not tell is left out.
+- **Sensors:** every temperature, fan, voltage and power the kernel knows, and the health of the battery. Both are only
+  read while they are shown.
 - **Network > Test the connection** asks your router and `connectivity-check.ubuntu.com` for an answer and looks up
   its name. It only runs when you press the button.
 
@@ -93,6 +112,16 @@ administrator password, your own do not. Services that the desktop or the login 
 
 Ubuntu only lets members of the group `adm` read the log of the whole computer. For everybody else, "Read with password"
 reads it once. "Repeated only" counts messages that come again and again. "Save" writes what is shown to a file.
+
+## Security
+
+- **Logins:** who was logged in, from where, and when the computer was started. Wrong passwords need the administrator password.
+- **Administrator rights:** use of `sudo` in the last 30 days. Only the name of the program is shown, because the rest of a
+  command can hold a password.
+- **Open to the network:** programs that other computers can reach when the firewall lets them.
+- **Certificates:** files in the usual folders of web servers (`/etc/ssl/localcerts`, `/etc/nginx/ssl`, `/etc/apache2/ssl`,
+  `/usr/local/share/ca-certificates`), and the files, folders and servers that you enter. Only those servers are asked, when
+  the page opens and once a day.
 
 ## Actions
 
@@ -177,6 +206,7 @@ immediately. A file with a mistake is reported and not overwritten.
 | `panel` | format, `labels` (`icons`, `text`), separator, markers, what left click / middle click / scroll do (`toggle`, `open`, `none`) |
 | `alerts` | tooltip, notification, waiting and repeat times, position |
 | `metrics` | one block per value: `cpu`, `memory`, `swap`, `disk` (with `path`), `io`; add more disks here |
+| `checks` | warnings about disks, services, heat (`temperature_limit`) and certificates (`certificate_days`, `certificate_list`) |
 | `limits` | groups (`units`: systemd unit names, `*` allowed), values in percent, presets |
 | `system` | offered Ubuntu settings, only `vm.*`, log size and memory pressure |
 | `processes` | when a process is suggested, protected names, time until "Force to end" |

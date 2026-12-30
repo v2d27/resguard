@@ -50,6 +50,8 @@ and general best practice. When the owner decides something new that lasts, add 
   computer: choose several, one confirmation, one password. Never Docker volumes, `/usr` or `/var/lib` by hand. What runs as administrator is fixed in `src/cleaning.rs`, never taken from the settings file.
 - **Changes:** every change on request is an `Act` (`src/act.rs`): preview with the command, result, entry under Actions, and
   undo where a way back exists. Red only where something is lost for good. Values are checked again before they are used.
+- **Diagnosis and security:** a report never holds names of people, of the computer, addresses or files, and is shown before it is
+  saved; nothing is sent. Of `sudo` only the name of the program is shown. Only servers that the owner entered are asked for a certificate.
 - **Texts:** simple words and short sentences. Every text has a Vietnamese one in
   `translations/vi/LC_MESSAGES/resguard.po`; a test fails otherwise.
 - **README:** few sections, for a new user: pictures in both themes, one command to install, how to use. Everything else
@@ -79,6 +81,7 @@ Resguard runs all day. Without the window: well under 1% of one core and about 5
 | `src/auto.rs`, `app/actions.rs` | Automatic actions |
 | `src/act.rs`, `app/acting.rs`, `ui/ask.slint` | All changes on request: question, result, undo |
 | `src/docker.rs`, `connections.rs`, `duplicates.rs`, `hardware.rs` | Docker, network tools, equal files, disks |
+| `src/checks.rs`, `diagnosis.rs`, `security.rs` and the files with these names in `src/app` | Warnings that are not about usage, reasons for slowness, Security page |
 | `src/config.rs` | All settings, `~/.config/resguard/config.toml`. New entries in lists need a step in `upgrade` |
 | `src/tray.rs`, `packaging/gnome-extension` | Taskbar item (D-Bus) and the left click |
 | `src/cleaning.rs`, `finder.rs`, `app/cleaning.rs`, `app/disk.rs` | Disk cleanup: clean up, folders, largest files |
