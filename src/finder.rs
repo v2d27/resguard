@@ -308,6 +308,8 @@ pub struct Usage {
     folders: HashMap<PathBuf, u64>,
     /// Biggest first.
     pub files: Vec<(PathBuf, u64)>,
+    /// Folders of other users could not be read.
+    pub locked: bool,
 }
 
 impl Usage {
@@ -317,9 +319,61 @@ impl Usage {
 
     pub fn measure(root: &Path, stop: &AtomicBool, progress: &mut dyn FnMut(&Path)) -> Self {
         let device = symlink_metadata(root).map(|m| m.dev()).unwrap_or(0);
-        let mut u = Usage { root: root.into(), folders: HashMap::new(), files: vec![] };
+        let mut u = Usage { root: root.into(), folders: HashMap::new(), files: vec![], locked: false };
         u.walk(root, device, &mut HashSet::new(), stop, progress);
         u
+    }
+
+    /// All disks, with the rights of the administrator. `None` without the password.
+    pub fn measure_as_admin(disks: &[PathBuf], stop: &AtomicBool, progress: &mut dyn FnMut(&Path)) -> Option<Self> {
+        // Only programs of the system: Resguard itself could be replaced by every program of the user.
+        const SCRIPT: &str = "export LC_ALL=C PATH=/usr/bin:/bin; renice -n 19 $$ > /dev/null; ionice -c 3 -p $$; \
+du -x0B1 -t 5M -- \"$@\" 2> /dev/null || [ $? = 1 ] || exit; printf '\\0'; \
+find \"$@\" -xdev -type f -size +20M -printf '%D:%i %b\\t%p\\0' 2> /dev/null";
+        let mut child = Command::new("pkexec").args(["/bin/sh", "-c", SCRIPT, "sh"]).args(disks)
+            .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().ok()?;
+        let u = Self::read(std::io::BufReader::new(child.stdout.take()?), disks, stop, progress);
+        // After a stop the programs end when they cannot write any more; nobody waits for that here.
+        std::thread::spawn(move || child.wait());
+        u
+    }
+
+    /// `size TAB folder NUL` …, an empty record, then `disk:file blocks TAB path NUL` …
+    fn read(from: impl std::io::BufRead, disks: &[PathBuf], stop: &AtomicBool, progress: &mut dyn FnMut(&Path)) -> Option<Self> {
+        let mut u = Usage { root: "/".into(), folders: HashMap::new(), files: vec![], locked: false };
+        let (mut in_files, mut seen) = (false, HashSet::new());
+        for record in from.split(0) {
+            let Ok(record) = record else { break };
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let Some(tab) = record.iter().position(|b| *b == b'\t') else {
+                in_files = true;
+                continue;
+            };
+            let number = String::from_utf8_lossy(&record[..tab]);
+            let path = PathBuf::from(std::ffi::OsStr::from_bytes(&record[tab + 1..]));
+            if !in_files {
+                progress(&path);
+                u.folders.insert(path, number.parse().unwrap_or(0));
+            } else if let Some((id, blocks)) = number.split_once(' ')
+                && seen.insert(id.to_string()) {
+                    u.files.push((path, blocks.parse::<u64>().unwrap_or(0) * 512));
+                }
+        }
+        if u.folders.is_empty() {
+            return None;
+        }
+        u.files.sort_by_key(|f| std::cmp::Reverse(f.1));
+        u.files.truncate(Self::FILES);
+        // `du` counts every disk for itself: the folders above it hold it too.
+        for d in disks {
+            let size = u.size(d);
+            for above in d.ancestors().skip(1) {
+                *u.folders.entry(above.into()).or_default() += size;
+            }
+        }
+        Some(u)
     }
 
     fn walk(&mut self, dir: &Path, device: u64, seen: &mut HashSet<u64>, stop: &AtomicBool, progress: &mut dyn FnMut(&Path)) -> u64 {
@@ -328,7 +382,9 @@ impl Usage {
         }
         progress(dir);
         let mut total = 0;
-        for e in read_dir(dir).into_iter().flatten().flatten() {
+        let entries = read_dir(dir);
+        self.locked |= entries.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied);
+        for e in entries.into_iter().flatten().flatten() {
             let Ok(m) = e.metadata() else { continue };
             if m.dev() != device || (m.nlink() > 1 && !m.is_dir() && !seen.insert(e.ino())) {
                 continue;
@@ -494,6 +550,17 @@ mod tests {
         assert!((8 << 20..9 << 20).contains(&u.size(r)));
         assert_eq!(u.children(r).len(), 1);
         assert!(u.children(&u.children(r)[0].0).len() <= 1);
+    }
+
+    #[test]
+    fn reads_the_answer_of_the_administrator() {
+        let text = b"30\t/var/lib\x0040\t/var\x00100\t/\x00700\t/media/a\x00\x001:7 4\t/var/big\x001:7 4\t/var/same\x001:8 9\t/x\ny\x00";
+        let (disks, go) = ([PathBuf::from("/"), "/media/a".into()], AtomicBool::new(false));
+        let u = Usage::read(&text[..], &disks, &go, &mut |_| {}).unwrap();
+        assert_eq!(u.size(Path::new("/")), 800, "with the second disk");
+        assert_eq!(u.children(Path::new("/")), [("/media".into(), 700), ("/var".into(), 40)]);
+        assert_eq!(u.files, [("/x\ny".into(), 9 * 512), ("/var/big".into(), 4 * 512)]);
+        assert!(Usage::read(&b""[..], &disks, &go, &mut |_| {}).is_none(), "no password");
     }
 
     #[test]

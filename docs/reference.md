@@ -97,7 +97,16 @@ and force it if needed, pause it, or only tell you. All of them are off at first
 
 ## Free disk space
 
-**Clean up** empties caches with the commands in the settings file.
+**Clean up** shows what can be removed on the whole computer and how much it frees. Choose, then confirm once.
+
+- *Without a password:* trash, caches of developer tools and browsers, Docker build cache, images without a container and
+  stopped containers, own files in `/tmp` and `/var/tmp` unused for 10 days, files in `~/.cache` unused for 90 days. The
+  commands are in the settings file and can be changed there.
+- *With the administrator password* (asked for once for all chosen): the system log except the newest 200 MB
+  (`cleanup.keep_log_mb`), finished log files in `/var/log`, downloaded Ubuntu packages, old versions of snap apps, crash
+  reports. These commands are fixed in the program.
+- Never offered: Docker volumes, `/usr`, `/var/lib`, and logs of the security audit. Rows with nothing to remove are hidden.
+- A line in orange names programs that still hold more than 500 MB of removed files.
 
 **Developer folders** looks for folders that a tool creates again, on all disks of the computer: Node.js packages,
 Terraform, Terragrunt, Python environments and cache files, builds of Rust, Java, Android, web tools and cloud
@@ -112,7 +121,9 @@ A Python environment without a list of packages beside it is marked and never ch
 folder is checked again right before it is removed, and removed for good, not into the trash. The chosen Terraform
 workspace is kept.
 
-**Largest files** shows what takes the most space and changes nothing.
+**Largest files** shows what takes the most space and changes nothing. "Whole disk" measures all disks and asks for the
+administrator password, to see folders like `/var/lib/docker` too; without it, their size is missing. Well-known folders have a
+note that says what they are and whether Clean up can help.
 
 ## Limits
 

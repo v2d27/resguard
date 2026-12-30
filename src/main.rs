@@ -3,6 +3,7 @@
 mod alerts;
 mod app;
 mod auto;
+mod cleaning;
 mod config;
 mod events;
 mod finder;

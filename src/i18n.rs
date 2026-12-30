@@ -139,6 +139,7 @@ mod tests {
         texts.extend(c.limits.presets.iter().map(|p| p.name.clone()));
         texts.extend(c.system.settings.iter().flat_map(|s| [s.name.clone(), s.help.clone()]));
         texts.extend(c.cleanup.actions.iter().flat_map(|a| [a.name.clone(), a.help.clone()]));
+        texts.extend(crate::cleaning::TASKS.iter().flat_map(|t| [t.name.into(), t.help.into()]));
         texts.extend(c.developer.kinds.iter().flat_map(|k| [k.name.clone(), k.help.clone()]));
         let missing: Vec<_> = texts.iter().filter(|t| map.get(*t).is_none_or(|v| v.is_empty())).collect();
         assert!(missing.is_empty(), "not translated: {missing:#?}");

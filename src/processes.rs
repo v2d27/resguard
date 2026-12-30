@@ -508,8 +508,15 @@ mod tests {
         set_cores(id, 1).unwrap();
         let d = details(id).unwrap();
         signal(id, libc::SIGSTOP).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        let stopped = stat(id.pid).unwrap().state;
+        let mut stopped = ' ';
+        // A busy computer needs a moment.
+        for _ in 0..100 {
+            stopped = stat(id.pid).unwrap().state;
+            if stopped == 'T' {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         child.kill().unwrap();
         child.wait().unwrap();
         assert_eq!((d.nice, d.cores, d.command.as_str(), stopped), (10, 1, "sleep 30", 'T'));

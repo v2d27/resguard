@@ -9,7 +9,7 @@ import { ServicesPage } from "services.slint";
 import { LogsPage } from "logs.slint";
 import { ActionsPage, EventsList } from "actions.slint";
 import { AboutPage } from "about.slint";
-import { FoldersPage, UsagePage } from "disk.slint";
+import { CleanPage, FoldersPage, UsagePage } from "disk.slint";
 
 export * from "api.slint";
 export { Tip } from "tip.slint";
@@ -103,12 +103,11 @@ export component Dashboard inherits Window {
     in property <bool> upgrading;
     in property <bool> check-updates;
     in-out property <string> confirm-close;
-    in-out property <int> confirm-clean: -1;
     in-out property <bool> confirm-reset;
 
     init => { Theme.dark = root.dark; Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
     changed dark => { Theme.dark = root.dark; Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
-    changed tab => { root.confirm-close = ""; root.confirm-clean = -1; root.confirm-reset = false; root.confirm-end = -1; Live.process-open = 0; Live.service-open = false; root.page-opened(); }
+    changed tab => { root.confirm-close = ""; root.confirm-reset = false; root.confirm-end = -1; Live.process-open = 0; Live.service-open = false; root.page-opened(); }
     changed settings-tab => { root.page-opened(); }
     function page-opened() { Api.tab-opened(root.tab == 5 && root.settings-tab == 1 ? 3 : root.tab); }
 
@@ -440,34 +439,7 @@ export component Dashboard inherits Window {
                     Hint { text: @tr("Remove files that are safe to lose. Nothing is removed until you confirm."); font-size: 14px; }
                 }
                 Tabs { options: [@tr("Clean up"), @tr("Developer folders"), @tr("Largest files")]; current: root.disk-tab; chosen(i) => { root.disk-tab = i; } }
-                if root.disk-tab == 0: ScrollView { VerticalLayout {
-                    padding-right: 14px; spacing: 24px; alignment: start;
-                    for c[i] in root.cleanup: Section {
-                        Line { }
-                        HorizontalLayout {
-                            spacing: 16px;
-                            VerticalLayout {
-                                horizontal-stretch: 1; spacing: 4px; alignment: center;
-                                Body { text: c.name; font-weight: 600; }
-                                Hint { text: c.help; }
-                                if c.state != "": Hint { text: c.state; color: Theme.text; }
-                            }
-                            Body { text: c.size; width: 100px; horizontal-alignment: right; }
-                            VerticalLayout {
-                                alignment: center; width: 150px;
-                                Action {
-                                    enabled: !c.busy;
-                                    danger: root.confirm-clean == i;
-                                    text: c.busy ? @tr("Working…") : root.confirm-clean == i ? @tr("Really remove?") : @tr("Remove");
-                                    clicked => {
-                                        if (root.confirm-clean == i) { root.confirm-clean = -1; Api.clean(i); }
-                                        else { root.confirm-clean = i; }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } }
+                if root.disk-tab == 0: CleanPage { rows: root.cleanup; }
                 if root.disk-tab == 1: FoldersPage { }
                 if root.disk-tab == 2: UsagePage { }
             }

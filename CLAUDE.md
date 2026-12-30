@@ -14,8 +14,10 @@ and general best practice. When the owner decides something new that lasts, add 
    branches, pull requests or releases. The words are not listed here because the repository is public; they belong into
    `.git/info/private-words`, which `.githooks/commit-msg` checks. If that file is empty, ask the owner.
 4. Never put real data of the owner's computer into pictures, tests or documents. Pictures show made-up data.
-5. Commit, push, merge, release and install only after the owner said so ("do it", "pr and merge", "release"). One
-   approval is for one round of work. Then use the `release` skill (`.claude/skills/release/SKILL.md`).
+5. When a requested change is finished and every check passed: commit, pull request, merge, release and install on this
+   computer without asking (the owner's standing choice since 2026-12-30). Use the `release` skill
+   (`.claude/skills/release/SKILL.md`). Stop and report when a check fails. This covers only these steps for Resguard:
+   removing data, rewriting history or changing anything else on the computer still needs a question.
 6. Never merge with `gh pr merge` or the button on GitHub: it writes the private email address into the commit.
    Fast-forward `main` instead.
 7. Keep every existing feature when optimising or redesigning, unless the owner asks to remove it.
@@ -44,6 +46,8 @@ and general best practice. When the owner decides something new that lasts, add 
   Nothing about the computer is sent.
 - **Safety:** limits and automatic actions are off until switched on. Nothing is removed or ended without a confirmation or
   a countdown. No password is stored, no free text runs as administrator, passwords of processes are not shown.
+- **Free disk space** covers the whole computer: choose several, one confirmation, one password. Never Docker volumes, `/usr`
+  or `/var/lib` by hand. What runs as administrator is fixed in `src/cleaning.rs`, never taken from the settings file.
 - **Texts:** simple words and short sentences. Every text has a Vietnamese one in
   `translations/vi/LC_MESSAGES/resguard.po`; a test fails otherwise.
 - **README:** few sections, for a new user: pictures in both themes, one command to install, how to use. Everything else
@@ -73,6 +77,7 @@ Resguard runs all day. Without the window: well under 1% of one core and about 5
 | `src/auto.rs`, `app/actions.rs` | Automatic actions |
 | `src/config.rs` | All settings, `~/.config/resguard/config.toml`. New entries in lists need a step in `upgrade` |
 | `src/tray.rs`, `packaging/gnome-extension` | Taskbar item (D-Bus) and the left click |
+| `src/cleaning.rs`, `finder.rs`, `app/cleaning.rs`, `app/disk.rs` | Free disk space: clean up, folders, largest files |
 | `src/update.rs`, `app/about.rs` | New versions |
 | `ui/*.slint` | `app.slint` window, `theme.slint` and `widgets.slint` parts, `api.slint` callbacks (`Api`) and values (`Live`) |
 
@@ -82,6 +87,10 @@ Resguard runs all day. Without the window: well under 1% of one core and about 5
 - The taskbar text has no colours of its own: `sample.rs` puts invisible signs around high values, `extension.js` paints
   them. GNOME loads a changed extension only at login, so the old one must be able to live with a new text. `taskbar NAME`
   in a test script takes a picture of the real taskbar.
+- A test never changes the real computer. `tools/test-session.sh` refuses what would (Docker, snap, deleting in `/tmp`, services,
+  administrator); a new kind of cleaning needs a refusal there first. Before a test presses a button that removes
+  something, it checks that its own settings were accepted (`resguard: Settings file has a mistake` in the log), because
+  otherwise the real defaults are on the page.
 - `App` must not be used inside a callback that `App` itself triggers; "event skipped, the app was busy" means that.
 
 ## Commands

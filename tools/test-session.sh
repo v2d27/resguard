@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs a test script against a real Resguard in a GNOME session of its own, without a visible window.
 # Your desktop, settings and services are not touched: HOME is a temporary folder, and systemctl, pkexec
-# and notify-send are replaced by scripts that only write down what they were asked.
+# and notify-send are replaced by scripts that only write down what they were asked. docker, snap and find
+# only look. Processes are the real ones: never press "End" on one that the test did not start.
 #   tools/test-session.sh my-test.sh [program]      (program: target/release/resguard)
 # The test script can use:
 #   $b              the program                   $shell           process number of gnome-shell
@@ -36,6 +37,23 @@ echo "$*" >> "$HOME/systemctl.log"
 case "$1 $2" in "--system show" | "--system --no-pager" | "--system cat") exec /usr/bin/systemctl "$@" ;;
   "--user show") exit 0 ;; esac  # This session has no services of its own.
 exit 1
+SH
+# HOME is a temporary folder, but Docker, snap and /tmp are the real ones: they may only be looked at.
+cat > "$tmp/bin/docker" <<'SH'
+#!/bin/bash
+echo "$*" >> "$HOME/docker.log"
+[[ "$1 $2" == "system df" ]] && exec /usr/bin/docker "$@"
+echo "refused in the test session" >&2; exit 1
+SH
+cat > "$tmp/bin/find" <<'SH'
+#!/bin/bash
+for a in "$@"; do case "$a" in -delete | -exec* | -ok*) echo "$*" >> "$HOME/find.log"; echo "refused in the test session" >&2; exit 1 ;; esac; done
+exec /usr/bin/find "$@"
+SH
+cat > "$tmp/bin/snap" <<'SH'
+#!/bin/bash
+[[ "$1" == list ]] && exec /usr/bin/snap "$@"
+echo "refused in the test session" >&2; exit 1
 SH
 chmod +x "$tmp/bin/"*
 # The own extension and symbols, as after an installation and a new login.

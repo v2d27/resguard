@@ -18,7 +18,8 @@ export struct RuleView {
 export struct SettingView {
     name: string, help: string, unit: string, current: string, value: int, recommended: int, minimum: int, maximum: int,
 }
-export struct CleanView { name: string, help: string, size: string, state: string, busy: bool }
+// The heading is only set where a new group starts.
+export struct CleanView { id: int, heading: string, name: string, help: string, size: string, state: string, busy: bool, chosen: bool, enabled: bool }
 
 export struct ProcessView {
     pid: int, name: string, detail: string, duration: string, memory: string, cpu: string, reason: string,
@@ -57,7 +58,7 @@ export struct FolderRow {
     // 0 not chosen, 1 a part, 2 chosen
     chosen: int, locked: bool, open: bool,
 }
-export struct UsageRow { name: string, path: string, size: string, share: float, folder: bool }
+export struct UsageRow { name: string, path: string, size: string, share: float, folder: bool, note: string }
 
 export global Api {
     callback end-process(int, bool);
@@ -84,7 +85,8 @@ export global Api {
     callback system-recommended();
     callback system-apply();
     callback system-undo();
-    callback clean(int);
+    callback clean-choose(int, bool);
+    callback clean-run();
     callback upgrade();
     callback look-for-update();
     callback open-link(int);
@@ -213,7 +215,14 @@ export global Live {
     in property <string> folders-chosen;
     in property <int> folders-age;
 
+    in property <string> clean-disk;
+    in property <string> clean-held;
+    in property <string> clean-chosen;
+    // 0 ready, 1 measuring, 2 cleaning
+    in property <int> clean-state;
+
     in property <int> usage-state;
+    in property <bool> usage-locked;
     in property <string> usage-now;
     in property <string> usage-path;
     in property <string> usage-total;

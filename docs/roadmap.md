@@ -16,7 +16,7 @@ Resguard watches and controls **one Ubuntu desktop**. This list shows what it ca
 | Logs | Time, severity, source, search, live, repeated messages, save |
 | History | Stored for 30 days, average and highest value, when the disk is full, CSV and JSON |
 | Limits, automatic actions | Per group of apps; end or pause above a level, after a countdown |
-| Cleaning | Caches, developer folders |
+| Cleaning | Caches, Docker, logs, packages, old snaps, temporary files, developer folders |
 
 Not in these areas yet: restarting a process, network traffic of one process, history of single processes and services,
 choosing table columns, PDF reports.

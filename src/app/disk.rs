@@ -226,6 +226,7 @@ impl App {
     fn measure_usage(&mut self, whole_disk: bool) {
         let Some(w) = &self.window else { return };
         w.global::<Live>().set_usage_state(1);
+        w.global::<Live>().set_usage_now(if whole_disk { tr("Waiting for the password…") } else { String::new() }.into());
         let stop = Arc::new(AtomicBool::new(false));
         self.disk.stop = stop.clone();
         let root = if whole_disk { "/".into() } else { crate::config::home() };
@@ -233,7 +234,8 @@ impl App {
             finder::work_in_background();
             let _small = Watch::start();
             let mut now = reporter(|l, t| l.set_usage_now(t.into()));
-            let u = Usage::measure(&root, &stop, &mut now);
+            let all = if whole_disk { Usage::measure_as_admin(&finder::disks(), &stop, &mut now) } else { None };
+            let u = all.unwrap_or_else(|| Usage::measure(&root, &stop, &mut now));
             post(move |a| {
                 a.disk.folder = u.root.clone();
                 a.disk.usage = Some(u);
@@ -250,17 +252,22 @@ impl App {
         let live = w.global::<Live>();
         let row = |p: &Path, name: String, bytes: u64, most: u64, folder| UsageRow {
             name: name.into(), path: p.display().to_string().into(), size: size(bytes as f64).into(),
-            share: bytes as f32 / most.max(1) as f32 * 100.0, folder,
+            share: bytes as f32 / most.max(1) as f32 * 100.0, folder, note: match what_is(p) {
+                // The name says more than the start of a long path.
+                t if t.is_empty() && !folder => p.parent().map(short).unwrap_or_default(),
+                t => t,
+            }.into(),
         };
         let folders = u.children(&self.disk.folder);
         let most = folders.first().map_or(1, |f| f.1);
         let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         live.set_usage_folders(model(folders.iter().map(|(p, s)| row(p, name(p), *s, most, true)).collect()));
         let most = u.files.first().map_or(1, |f| f.1);
-        live.set_usage_files(model(u.files.iter().map(|(p, s)| row(p, short(p), *s, most, false)).collect()));
+        live.set_usage_files(model(u.files.iter().map(|(p, s)| row(p, name(p), *s, most, false)).collect()));
         live.set_usage_path(short(&self.disk.folder).into());
         live.set_usage_total(size(u.size(&self.disk.folder) as f64).into());
         live.set_usage_up(self.disk.folder != u.root);
+        live.set_usage_locked(u.locked);
         live.set_usage_state(2);
     }
 
@@ -271,6 +278,35 @@ impl App {
             self.disk.folder = p;
             self.show_usage();
         }
+    }
+}
+
+/// Folders that everybody meets when the disk is full, and what to do about them.
+fn what_is(p: &Path) -> String {
+    if let Ok(rest) = p.strip_prefix(crate::config::home()) {
+        return match rest.to_str() {
+            Some(".cache") => tr("Programs fill it again when needed. See Clean up."),
+            Some(".local/share") => tr("Data of your programs, and the trash."),
+            Some("snap") => tr("Settings and data of apps from the Ubuntu store."),
+            _ => String::new(),
+        };
+    }
+    match p.to_str() {
+        Some("/home") => tr("Files of all users."),
+        Some("/tmp" | "/var/tmp") => tr("Temporary files. See Clean up."),
+        Some("/var/log") => tr("Log files. See Clean up."),
+        Some("/var/log/journal") => tr("The system log. See Clean up."),
+        Some("/var/cache") => tr("Data that is loaded again when needed."),
+        Some("/var/cache/apt") => tr("Package downloads. See Clean up."),
+        Some("/var/lib/docker" | "/var/lib/containerd") => tr("Docker images, containers and volumes. See Clean up, never delete files here."),
+        Some("/var/lib/snapd") => tr("Apps from the Ubuntu store. Clean up removes their old versions."),
+        Some("/var/lib") => tr("Data of installed programs. Do not delete anything here by hand."),
+        Some("/usr") => tr("Ubuntu and installed programs. Do not delete anything here by hand."),
+        Some("/boot") => tr("Needed to start the computer. Do not delete anything here by hand."),
+        Some("/opt") => tr("Programs that were installed beside Ubuntu."),
+        Some("/swap.img" | "/swapfile") => tr("Memory on the disk (swap). Ubuntu needs it."),
+        Some("/root") => tr("Files of the administrator."),
+        _ => String::new(),
     }
 }
 

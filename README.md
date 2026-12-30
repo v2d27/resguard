@@ -44,7 +44,7 @@ curl -fsSL https://github.com/v2d27/resguard/releases/latest/download/install.sh
 | **Processes**, **Services**, **Logs** | See what runs, end or restart it, find out what went wrong |
 | **Limits** | Keep apps within bounds |
 | **Automatic actions** | End or pause a process by itself when usage stays too high, after a countdown you can stop |
-| **Free disk space** | Remove `node_modules`, `.terraform`, `.terragrunt-cache`, Python environments, caches; find the largest files |
+| **Free disk space** | Clean the whole computer: caches, Docker, old logs, snap versions, `node_modules`, `.terraform`, Python environments; find the largest files |
 | **Settings** | Values in the taskbar, theme, language, updates, and the settings of Ubuntu itself |
 
 Limits and automatic actions are off until you switch them on. Nothing is removed until you confirm.

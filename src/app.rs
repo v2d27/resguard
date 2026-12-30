@@ -3,6 +3,7 @@
 mod about;
 mod actions;
 mod charts;
+mod cleaning;
 #[path = "app/disk.rs"]
 mod disk_page;
 #[path = "app/logs.rs"]
@@ -21,13 +22,12 @@ use crate::events::Events;
 use crate::i18n::{self, tr, trf};
 use crate::icons::{self, Glyph};
 use crate::limits::{self, Applied, Machine};
-use crate::memory::Watch;
 use crate::processes::{self, Id, Process, ProcessSampler, Reason};
 use crate::sample::{self, Level, Reading, Sampler, level_of};
 use crate::tray::{self, Event, Tray};
 use crate::units::{self, App as RunningApp, AppSampler};
 use crate::update::Updates;
-use crate::{Api, AppView, CleanView, Dashboard, Live, MetricView, ProcessView, RuleView, SettingView, system};
+use crate::{Api, AppView, Dashboard, Live, MetricView, ProcessView, RuleView, SettingView, system};
 use ksni::blocking::Handle;
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -87,7 +87,7 @@ pub struct App {
     tidied: Instant,
     system_now: Vec<Option<i64>>,
     system_new: BTreeMap<String, i64>,
-    clean: Vec<(String, String, bool)>, // size, state, busy
+    cleaning: cleaning::Cleaning,
     updates: Updates,
     about: about::About,
     performance: performance::Performance,
@@ -217,7 +217,7 @@ pub fn start(open: Option<i32>) -> Result<(), String> {
         tidied: Instant::now(),
         system_now: vec![],
         system_new: BTreeMap::new(),
-        clean: vec![],
+        cleaning: cleaning::Cleaning::default(),
         updates: Updates::load(),
         about: about::About::default(),
         performance: performance::Performance::default(),
@@ -563,7 +563,7 @@ impl App {
         self.history.clear();
         self.times.clear();
         self.alerts.clear();
-        self.clean.clear();
+        self.cleaning.clear();
         self.restart_tick();
         self.measure();
         self.update_tray();
@@ -1060,73 +1060,6 @@ impl App {
         });
     }
 
-    // ---- clean up ----
-
-    fn measure_cleanup(&mut self) {
-        let actions = self.config.cleanup.actions.clone();
-        self.clean.resize(actions.len(), (String::new(), String::new(), false));
-        for (c, a) in self.clean.iter_mut().zip(&actions) {
-            if c.0.is_empty() && !a.paths.is_empty() {
-                c.0 = "…".into();
-            }
-        }
-        self.show_cleanup();
-        std::thread::spawn(move || {
-            let _small = Watch::start();
-            for (i, a) in actions.iter().enumerate() {
-                let size = folder_size(&a.paths);
-                post(move |app| {
-                    if let Some(c) = app.clean.get_mut(i) {
-                        c.0 = size;
-                    }
-                    app.show_cleanup();
-                });
-            }
-        });
-    }
-
-    fn show_cleanup(&mut self) {
-        self.clean.resize(self.config.cleanup.actions.len(), (String::new(), String::new(), false));
-        let Some(w) = &self.window else { return };
-        let views = self
-            .config
-            .cleanup
-            .actions
-            .iter()
-            .zip(&self.clean)
-            .map(|(a, (size, state, busy))| CleanView {
-                name: tr(&a.name).into(),
-                help: tr(&a.help).into(),
-                size: size.as_str().into(),
-                state: state.as_str().into(),
-                busy: *busy,
-            })
-            .collect();
-        update_model(&w.get_cleanup(), views, |m| w.set_cleanup(m));
-    }
-
-    fn clean(&mut self, i: usize) {
-        let Some(a) = self.config.cleanup.actions.get(i).cloned() else { return };
-        self.clean[i].1.clear();
-        self.clean[i].2 = true;
-        self.show_cleanup();
-        std::thread::spawn(move || {
-            let _small = Watch::start();
-            let result = units::run("sh", &["-c", &a.command]);
-            let size = folder_size(&a.paths);
-            post(move |app| {
-                if let Some(c) = app.clean.get_mut(i) {
-                    let state = match result {
-                        Ok(_) => tr("Done."),
-                        Err(e) => trf("Did not work: {}", &[first_line(&e)]),
-                    };
-                    *c = (size, state, false);
-                }
-                app.show_cleanup();
-            });
-        });
-    }
-
     fn close_app(&mut self, name: &str) {
         let Some(app) = self.apps.iter().find(|a| closable(a) && shown_name(a) == name).cloned() else { return };
         let label = shown_name(&app);
@@ -1225,29 +1158,10 @@ fn update_model<T: Clone + PartialEq + 'static>(old: &ModelRc<T>, new: Vec<T>, s
     }
 }
 
-fn folder_size(paths: &[String]) -> String {
-    let home = crate::config::home();
-    let full: Vec<String> = paths
-        .iter()
-        .map(|p| match p.strip_prefix("~/") {
-            Some(rest) => home.join(rest).display().to_string(),
-            None => p.clone(),
-        })
-        .collect();
-    if full.is_empty() {
-        return String::new();
-    }
-    let total: f64 = full
-        .iter()
-        .filter_map(|p| units::run("nice", &["-n", "19", "du", "-sB1", "--", p]).ok())
-        .filter_map(|t| t.split_whitespace().next()?.parse::<f64>().ok())
-        .sum();
-    if total < 1024.0 * 1024.0 { tr("Empty") } else { sample::size(total) }
-}
-
 /// Connects the buttons of the window.
 fn connect(w: &Dashboard) {
     about::connect(w);
+    cleaning::connect(w);
     performance::connect(w);
     process_page::connect(w);
     services_page::connect(w);
@@ -1360,9 +1274,6 @@ fn connect(w: &Dashboard) {
     api.on_system_undo(|| {
         with(|a| a.system_run(true));
     });
-    api.on_clean(|i| {
-        with(|a| a.clean(i as usize));
-    });
     api.on_open_config(|| {
         with(|a| {
             about::open_outside(a.path.display().to_string());
@@ -1385,6 +1296,7 @@ fn connect(w: &Dashboard) {
 mod tests {
     //! Clicks through the real window without a screen.
     use super::*;
+    use crate::CleanView;
     use i_slint_backend_testing::ElementHandle;
     use std::cell::RefCell as Cell_;
 
@@ -1414,7 +1326,9 @@ mod tests {
         let l = log.clone();
         api.on_close_app(move |n| l.borrow_mut().push(format!("close {n}")));
         let l = log.clone();
-        api.on_clean(move |i| l.borrow_mut().push(format!("clean {i}")));
+        api.on_clean_choose(move |i, on| l.borrow_mut().push(format!("choose {i} {on}")));
+        let l = log.clone();
+        api.on_clean_run(move || l.borrow_mut().push("clean".into()));
         let l = log.clone();
         api.on_system_apply(move || l.borrow_mut().push("apply".into()));
         api.on_rule_text(|f, v| rule_text(&f, v).into());
@@ -1427,7 +1341,7 @@ mod tests {
             name: "Chrome".into(), duration: "5 min".into(), memory: "1 GB".into(), cpu: "1%".into(), share: 50.0, closable: true,
         }]));
         w.set_cleanup(model(vec![CleanView {
-            name: "Trash".into(), help: "".into(), size: "1 GB".into(), state: "".into(), busy: false,
+            id: 3, name: "Trash".into(), size: "1 GB".into(), enabled: true, ..Default::default()
         }]));
         w.show().unwrap();
 
@@ -1478,10 +1392,15 @@ mod tests {
         assert_eq!(log.take(), ["set 0 cpu 60"]);
 
         press(&w, "Free disk space");
-        press(&w, "Remove");
+        press(&w, "Clean up chosen");
+        assert!(log.borrow().is_empty(), "nothing is chosen");
+        press(&w, "Trash");
+        assert_eq!(log.take(), ["choose 3 true"]);
+        w.global::<Live>().set_clean_chosen("1 chosen".into());
+        press(&w, "Clean up chosen");
         assert!(log.borrow().is_empty(), "removing needs a second click");
-        press(&w, "Really remove?");
-        assert_eq!(log.take(), ["clean 0"]);
+        press(&w, "Really remove for good?");
+        assert_eq!(log.take(), ["clean"]);
 
         let l = log.clone();
         api.on_option(move |n, v| l.borrow_mut().push(format!("{n} {v}")));
@@ -1737,9 +1656,20 @@ mod tests {
             current: format!("{} {}", s.recommended * 2, s.unit).trim().into(), value: s.recommended as i32,
             recommended: s.recommended as i32, minimum: s.min as i32, maximum: s.max as i32,
         }).collect()));
-        w.set_cleanup(model(Config::default().cleanup.actions.iter().zip(["1.8 GB", "240 MB", "3.1 GB", "620 MB", ""]).map(|(a, size)| CleanView {
-            name: a.name.as_str().into(), help: a.help.as_str().into(), size: size.into(), state: "".into(), busy: false,
-        }).collect()));
+        let clean = |heading: &str, name: &str, help: &str, size: &str, chosen| CleanView {
+            heading: heading.into(), name: name.into(), help: help.into(), size: size.into(), chosen, enabled: true, ..Default::default()
+        };
+        w.set_cleanup(model(vec![
+            clean("Without a password", "Docker build cache", "Steps kept from building images. The next build takes longer.", "8.3 GB", true),
+            clean("", "npm downloads", "Packages kept by npm. They are downloaded again when needed.", "3.1 GB", true),
+            clean("", "Trash", "Deletes the files in the trash for good.", "1.8 GB", false),
+            clean("", "Old temporary files", "Your own files in /tmp and /var/tmp that nobody has used for 10 days.", "740 MB", false),
+            clean("With the administrator password", "Old versions of store apps", "Ubuntu keeps the last version of every snap app after an update. Going back to it is not possible afterwards.", "2.2 GB", true),
+            clean("", "System log", "Removes the oldest entries. The newest 200 MB stay.", "1.2 GB", false),
+            clean("", "Ubuntu package downloads", "Packages that are installed already. They are downloaded again when needed.", "390 MB", false),
+        ]));
+        w.global::<Live>().set_clean_disk("412 GB of 468 GB used, 56 GB free. About 17.7 GB can be cleaned.".into());
+        w.global::<Live>().set_clean_chosen("3 chosen, frees about 13.6 GB".into());
         made_up_pages(&w);
         let wave = |base: f32, size: f32, speed: f32| (0..100).map(|i| {
             (base + (i as f32 * speed).sin() * size + (i as f32 * speed * 3.1).sin() * size * 0.4).max(0.0)
@@ -1907,12 +1837,12 @@ mod tests {
         live.set_folders_state(2);
         live.set_folders_total("15 folders with 10.1 GB found.".into());
         live.set_folders_chosen("8 chosen, frees about 6.6 GB".into());
-        let usage = |name: &str, size: &str, share, folder| UsageRow { name: name.into(), path: "".into(), size: size.into(), share, folder };
+        let usage = |name: &str, size: &str, share, folder| UsageRow { name: name.into(), path: "".into(), size: size.into(), share, folder, note: if folder { "" } else { "~/Videos" }.into() };
         live.set_usage_state(2);
         live.set_usage_path("~".into());
         live.set_usage_total("184 GB".into());
         live.set_usage_folders(model(vec![usage("projects", "71 GB", 100.0, true), usage("Videos", "52 GB", 73.0, true), usage("Downloads", "24 GB", 34.0, true), usage("Pictures", "18 GB", 25.0, true)]));
-        live.set_usage_files(model(vec![usage("~/Videos/holiday.mp4", "8.4 GB", 100.0, false), usage("~/Downloads/ubuntu.iso", "6.2 GB", 74.0, false)]));
+        live.set_usage_files(model(vec![usage("holiday.mp4", "8.4 GB", 100.0, false), usage("party.mp4", "6.2 GB", 74.0, false)]));
         live.set_history_on(true);
         live.set_history_days(30);
         live.set_update_state(tr("This is the newest version.").into());

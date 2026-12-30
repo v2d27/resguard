@@ -1913,3 +1913,150 @@ msgstr "Dịch vụ"
 
 msgid "Apps"
 msgstr "Ứng dụng"
+
+msgid "System log"
+msgstr "Nhật ký hệ thống"
+
+msgid "Removes the oldest entries. The newest 200 MB stay."
+msgstr "Xóa các mục cũ nhất. Giữ lại 200 MB mới nhất."
+
+msgid "Old log files"
+msgstr "Tệp nhật ký cũ"
+
+msgid "Finished log files of programs in /var/log. The current ones stay."
+msgstr "Tệp nhật ký đã kết thúc của các chương trình trong /var/log. Tệp đang dùng được giữ lại."
+
+msgid "Ubuntu package downloads"
+msgstr "Gói Ubuntu đã tải"
+
+msgid "Packages that are installed already. They are downloaded again when needed."
+msgstr "Các gói đã được cài đặt. Sẽ được tải lại khi cần."
+
+msgid "Old versions of store apps"
+msgstr "Phiên bản cũ của ứng dụng cửa hàng"
+
+msgid "Ubuntu keeps the last version of every snap app after an update. Going back to it is not possible afterwards."
+msgstr "Ubuntu giữ phiên bản trước của mỗi ứng dụng snap sau khi cập nhật. Sau khi xóa thì không thể quay lại phiên bản đó."
+
+msgid "Crash reports"
+msgstr "Báo cáo sự cố"
+
+msgid "Details about programs that ended with an error. Only needed to report the problem."
+msgstr "Chi tiết về các chương trình bị lỗi. Chỉ cần khi muốn báo lỗi."
+
+msgid "Docker images without a container"
+msgstr "Image Docker không có container"
+
+msgid "They are downloaded again when needed. Images that you built yourself and did not upload are lost."
+msgstr "Sẽ được tải lại khi cần. Image bạn tự tạo mà chưa tải lên sẽ mất."
+
+msgid "Stopped Docker containers"
+msgstr "Container Docker đã dừng"
+
+msgid "Files inside of them are lost. Volumes, where databases keep their data, stay."
+msgstr "Tệp bên trong sẽ mất. Volume, nơi cơ sở dữ liệu lưu dữ liệu, được giữ lại."
+
+msgid "Old temporary files"
+msgstr "Tệp tạm cũ"
+
+msgid "Your own files in /tmp and /var/tmp that nobody has used for 10 days."
+msgstr "Tệp của bạn trong /tmp và /var/tmp không được dùng trong 10 ngày."
+
+msgid "Old caches of programs"
+msgstr "Bộ đệm cũ của chương trình"
+
+msgid "Files in ~/.cache that no program has used for 90 days. They are made again when needed."
+msgstr "Tệp trong ~/.cache không chương trình nào dùng trong 90 ngày. Sẽ được tạo lại khi cần."
+
+msgid "Browser caches"
+msgstr "Bộ đệm trình duyệt"
+
+msgid "Copies of web pages. Passwords, bookmarks and history stay. Close the browser first."
+msgstr "Bản sao của trang web. Mật khẩu, dấu trang và lịch sử được giữ lại. Hãy đóng trình duyệt trước."
+
+msgid "{} of {} used, {} free."
+msgstr "Đã dùng {} / {}, còn trống {}."
+
+msgid "{} of removed files are still held by running programs. Restart them to free it: {}"
+msgstr "{} của các tệp đã xóa vẫn bị chương trình đang chạy giữ. Khởi động lại chúng để giải phóng: {}"
+
+msgid "With the administrator password"
+msgstr "Cần mật khẩu quản trị"
+
+msgid "Without a password"
+msgstr "Không cần mật khẩu"
+
+msgid "Unknown"
+msgstr "Không rõ"
+
+msgid "Measuring…"
+msgstr "Đang đo…"
+
+msgid "About {} can be cleaned."
+msgstr "Có thể dọn khoảng {}."
+
+msgid "About {} freed."
+msgstr "Đã giải phóng khoảng {}."
+
+msgid "Waiting for the password…"
+msgstr "Đang chờ mật khẩu…"
+
+msgid "Programs fill it again when needed. See Clean up."
+msgstr "Chương trình sẽ tạo lại khi cần. Xem mục Dọn dẹp."
+
+msgid "Data of your programs, and the trash."
+msgstr "Dữ liệu của các chương trình và thùng rác."
+
+msgid "Settings and data of apps from the Ubuntu store."
+msgstr "Cài đặt và dữ liệu của ứng dụng từ cửa hàng Ubuntu."
+
+msgid "Files of all users."
+msgstr "Tệp của mọi người dùng."
+
+msgid "Temporary files. See Clean up."
+msgstr "Tệp tạm. Xem mục Dọn dẹp."
+
+msgid "Log files. See Clean up."
+msgstr "Tệp nhật ký. Xem mục Dọn dẹp."
+
+msgid "The system log. See Clean up."
+msgstr "Nhật ký hệ thống. Xem mục Dọn dẹp."
+
+msgid "Data that is loaded again when needed."
+msgstr "Dữ liệu sẽ được tải lại khi cần."
+
+msgid "Package downloads. See Clean up."
+msgstr "Gói đã tải. Xem mục Dọn dẹp."
+
+msgid "Docker images, containers and volumes. See Clean up, never delete files here."
+msgstr "Image, container và volume của Docker. Xem mục Dọn dẹp, đừng bao giờ xóa tệp ở đây."
+
+msgid "Apps from the Ubuntu store. Clean up removes their old versions."
+msgstr "Ứng dụng từ cửa hàng Ubuntu. Mục Dọn dẹp xóa các phiên bản cũ."
+
+msgid "Data of installed programs. Do not delete anything here by hand."
+msgstr "Dữ liệu của chương trình đã cài. Đừng tự xóa gì ở đây."
+
+msgid "Ubuntu and installed programs. Do not delete anything here by hand."
+msgstr "Ubuntu và các chương trình đã cài. Đừng tự xóa gì ở đây."
+
+msgid "Needed to start the computer. Do not delete anything here by hand."
+msgstr "Cần để khởi động máy tính. Đừng tự xóa gì ở đây."
+
+msgid "Programs that were installed beside Ubuntu."
+msgstr "Chương trình được cài thêm ngoài Ubuntu."
+
+msgid "Files of the administrator."
+msgstr "Tệp của quản trị viên."
+
+msgid "Clean up chosen"
+msgstr "Dọn mục đã chọn"
+
+msgid "Shows which folders and files take the most space on all disks. Ubuntu asks for an administrator password, to see folders like /var/lib too. Nothing is changed."
+msgstr "Cho biết thư mục và tệp nào chiếm nhiều chỗ nhất trên mọi ổ đĩa. Ubuntu sẽ hỏi mật khẩu quản trị để xem cả các thư mục như /var/lib. Không có gì bị thay đổi."
+
+msgid "Some folders can only be read with the administrator password. Their size is missing."
+msgstr "Một số thư mục chỉ đọc được khi có mật khẩu quản trị. Kích thước của chúng bị thiếu."
+
+msgid "Memory on the disk (swap). Ubuntu needs it."
+msgstr "Bộ nhớ trên ổ đĩa (swap). Ubuntu cần nó."

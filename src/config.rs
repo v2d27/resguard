@@ -237,6 +237,8 @@ pub struct Setting {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Cleanup {
+    /// What stays of the system log.
+    pub keep_log_mb: u64,
     pub actions: Vec<CleanAction>,
 }
 
@@ -247,6 +249,9 @@ pub struct CleanAction {
     /// Folders used to show the size, `~` allowed.
     #[serde(default)]
     pub paths: Vec<String>,
+    /// Shell command that prints how much is freed instead: bytes, or like `1.5GB`.
+    #[serde(default)]
+    pub size: String,
     /// Shell command, runs as the logged-in user after a confirmation.
     pub command: String,
 }
@@ -668,9 +673,18 @@ impl Default for Cleanup {
             name: name.into(),
             help: help.into(),
             paths: paths.iter().map(|p| p.to_string()).collect(),
+            size: String::new(),
             command: command.into(),
         };
+        let sized = |name: &str, help: &str, size: String, command: String| CleanAction { size, command, ..a(name, help, &[], "") };
+        let docker = |kind: &str| format!("docker system df --format '{{{{.Type}}}} {{{{.Reclaimable}}}}' | sed -n 's/^{kind} //p'");
+        // Files of the user that nobody has read or changed for so many days.
+        let unused = |places: &str, days: u32| format!("find {places} -xdev -user \"$(id -u)\" -type f -atime +{days} -mtime +{days} -ctime +{days}");
+        let count = |find: &str| format!("{find} -printf '%b\\n' 2> /dev/null | awk '{{ s += $1 * 512 }} END {{ printf \"%.0f\", s }}'");
+        let remove = |find: &str| format!("{find} -delete 2> /dev/null; true");
+        let (temporary, caches) = (unused("/tmp /var/tmp", 10), unused("\"$HOME/.cache\"", 90));
         Self {
+            keep_log_mb: 200,
             actions: vec![
                 a("Trash", "Deletes the files in the trash for good.", &["~/.local/share/Trash"], "gio trash --empty"),
                 a("Picture previews", "Small previews made by the file manager. They are created again when needed.",
@@ -694,22 +708,43 @@ impl Default for Cleanup {
                     &["~/.gradle/caches"], "rm -rf -- \"$HOME/.gradle/caches\""),
                 a("Unused Docker layers", "Removes image layers without a name that no container uses.",
                     &[], "docker image prune -f"),
-                a("Docker build cache", "Steps kept from building images. The next build takes longer.",
-                    &[], "docker builder prune -f"),
+                sized("Docker build cache", "Steps kept from building images. The next build takes longer.",
+                    docker("Build Cache"), "docker builder prune -f".into()),
+                sized("Docker images without a container",
+                    "They are downloaded again when needed. Images that you built yourself and did not upload are lost.",
+                    docker("Images"), "docker image prune -a -f".into()),
+                sized("Stopped Docker containers", "Files inside of them are lost. Volumes, where databases keep their data, stay.",
+                    docker("Containers"), "docker container prune -f".into()),
+                sized("Old temporary files", "Your own files in /tmp and /var/tmp that nobody has used for 10 days.",
+                    count(&temporary), remove(&temporary)),
+                sized("Old caches of programs", "Files in ~/.cache that no program has used for 90 days. They are made again when needed.",
+                    count(&caches), remove(&caches)),
+                a("Browser caches", "Copies of web pages. Passwords, bookmarks and history stay. Close the browser first.",
+                    &["~/.cache/google-chrome", "~/.cache/chromium", "~/.cache/mozilla", "~/.cache/BraveSoftware", "~/.cache/microsoft-edge",
+                        "~/snap/firefox/common/.cache", "~/snap/chromium/common/.cache"],
+                    "for p in chrome chromium firefox brave msedge; do if pgrep -u \"$(id -u)\" -x \"$p\" > /dev/null; then \
+echo \"$p is running\" >&2; exit 1; fi; done; cd \"$HOME\" && rm -rf -- .cache/google-chrome .cache/chromium .cache/mozilla \
+.cache/BraveSoftware .cache/microsoft-edge snap/firefox/common/.cache snap/chromium/common/.cache"),
             ],
         }
     }
 }
 
 impl Config {
-    const SETTINGS_VERSION: u32 = 3;
+    const SETTINGS_VERSION: u32 = 4;
 
     /// The file holds complete lists, so new entries must be added to files of older versions.
     fn upgrade(&mut self) {
-        if self.general.settings_version < 1 {
+        let version = self.general.settings_version;
+        if version < 4 {
+            // Added in version 4; before that only files without a version were completed.
+            let later = ["Docker images without a container", "Stopped Docker containers", "Old temporary files", "Old caches of programs", "Browser caches"];
             for new in Cleanup::default().actions {
-                if !self.cleanup.actions.iter().any(|a| a.name == new.name) {
-                    self.cleanup.actions.push(new);
+                match self.cleanup.actions.iter_mut().find(|a| a.name == new.name) {
+                    Some(a) if a.size.is_empty() && a.paths.is_empty() && a.command == new.command => a.size = new.size,
+                    Some(_) => {}
+                    None if version < 1 || later.contains(&new.name.as_str()) => self.cleanup.actions.push(new),
+                    None => {}
                 }
             }
         }
@@ -802,6 +837,7 @@ impl Config {
         for r in &mut self.limits.rules {
             r.fix();
         }
+        self.cleanup.keep_log_mb = self.cleanup.keep_log_mb.clamp(20, 100_000);
         self.history.keep_days = self.history.keep_days.clamp(1, 3650);
         self.actions.rest_secs = self.actions.rest_secs.max(5);
         for r in &mut self.actions.rules {
@@ -860,6 +896,16 @@ mod tests {
         c.cleanup.actions.truncate(1);
         let again = Config::parse(&toml::to_string_pretty(&c).unwrap()).unwrap();
         assert_eq!(again.cleanup.actions.len(), 1, "removed entries do not come back");
+    }
+
+    #[test]
+    fn older_files_get_more_to_clean() {
+        let old = "[general]\nsettings_version=3\n[[cleanup.actions]]\nname='Docker build cache'\nhelp=''\ncommand='docker builder prune -f'\n";
+        let c = Config::parse(old).unwrap();
+        let names: Vec<&str> = c.cleanup.actions.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names.len(), 6, "removed ones do not come back: {names:?}");
+        assert!(!c.cleanup.actions[0].size.is_empty() && c.cleanup.keep_log_mb == 200);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()).unwrap(), c);
     }
 
     #[test]

@@ -129,7 +129,12 @@ pub fn installed() -> bool {
 
 /// Asks for the administrator password and runs the script.
 pub fn run_as_admin(script: &str) -> Result<(), String> {
-    run("pkexec", &["/bin/sh", "-c", script]).map(drop).map_err(|e| {
+    ask_admin(script).map(drop)
+}
+
+/// The same with what the script prints.
+pub fn ask_admin(script: &str) -> Result<String, String> {
+    run("pkexec", &["/bin/sh", "-c", script]).map_err(|e| {
         if e.contains("dismissed") || e.contains("Not authorized") || e.contains("126") {
             tr("Not changed: administrator permission was not given.")
         } else {
