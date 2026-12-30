@@ -101,13 +101,6 @@ pub struct Cleaning {
 }
 
 impl Cleaning {
-    pub fn clear(&mut self) {
-        // A running one reports to its rows.
-        if self.state == 0 {
-            self.rows.clear();
-        }
-    }
-
     fn row(&mut self, name: &str) -> Option<&mut Row> {
         self.rows.iter_mut().find(|r| r.name() == name)
     }
@@ -187,7 +180,7 @@ impl App {
         });
         let kinds = &self.config.developer.kinds;
         // A name that is no text cannot be stored.
-        let folders = self.disk.found.iter().filter(|f| f.path.to_str().is_some()).map(|f| (kinds[f.kind].name.clone(), f.clone()));
+        let folders = self.disk.found.iter().filter(|f| f.path.to_str().is_some()).filter_map(|f| Some((kinds.get(f.kind)?.name.clone(), f.clone())));
         let s = Scan { time: self.cleaning.time, sizes: sizes.collect(), held: self.cleaning.held.clone(), folders: folders.collect() };
         let write = || {
             let (path, text) = (scan_path(), serde_json::to_string(&s).map_err(std::io::Error::other)?);
@@ -204,7 +197,7 @@ impl App {
     pub(super) fn forget_scan(&mut self) {
         if self.cleaning.state == 0 && self.disk.state != 1 && self.disk.state != 3 {
             self.cleaning = Cleaning::default();
-            self.disk = super::disk_page::Disk::default();
+            self.disk.forget_folders();
         }
     }
 

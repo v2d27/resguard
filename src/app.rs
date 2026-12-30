@@ -563,12 +563,15 @@ impl App {
         self.history.clear();
         self.times.clear();
         self.alerts.clear();
-        self.cleaning.clear();
+        self.forget_scan();
         self.restart_tick();
         self.measure();
         self.update_tray();
         self.sync_limits();
         self.show_all();
+        if self.tab() == Some(4) {
+            self.open_cleanup();
+        }
     }
 
     fn open(&mut self, tab: i32) {

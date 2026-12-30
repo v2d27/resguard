@@ -154,7 +154,7 @@ export component UsagePage inherits VerticalLayout {
         spacing: 12px;
         Choice { options: [@tr("My files"), @tr("Whole disk")]; current: root.place; chosen(i) => { root.place = i; } }
         if Live.usage-state != 1: Action { text: @tr("Measure"); primary: Live.usage-state == 0; clicked => { Api.usage-measure(root.place); } }
-        if Live.usage-state == 1: Action { text: @tr("Stop"); clicked => { Api.folders-stop(); } }
+        if Live.usage-state == 1: Action { text: @tr("Stop"); clicked => { Api.usage-stop(); } }
         Rectangle { horizontal-stretch: 1; }
     }
     if Live.usage-state == 0: Hint { text: root.place == 0 ? @tr("Shows which folders and files take the most space. Nothing is changed.") : @tr("Shows which folders and files take the most space on all disks. Ubuntu asks for an administrator password, to see folders like /var/lib too. Nothing is changed."); font-size: 14px; }

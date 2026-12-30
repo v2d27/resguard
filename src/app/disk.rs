@@ -29,7 +29,16 @@ pub struct Disk {
     stopped: bool,
     pub(super) stop: Arc<AtomicBool>,
     usage: Option<Usage>,
+    usage_stop: Arc<AtomicBool>,
     folder: PathBuf,
+}
+
+impl Disk {
+    /// The folders can be read again from the last scan, the largest files cannot.
+    pub(super) fn forget_folders(&mut self) {
+        let old = std::mem::take(self);
+        *self = Disk { usage: old.usage, usage_stop: old.usage_stop, folder: old.folder, ..Disk::default() };
+    }
 }
 
 fn short(p: &Path) -> String {
@@ -141,7 +150,7 @@ impl App {
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
-        self.disk = Disk { state: 1, stop: stop.clone(), age: self.disk.age, usage: self.disk.usage.take(), folder: self.disk.folder.clone(), ..Disk::default() };
+        self.disk = Disk { state: 1, stop: stop.clone(), age: self.disk.age, usage: self.disk.usage.take(), usage_stop: self.disk.usage_stop.clone(), folder: self.disk.folder.clone(), ..Disk::default() };
         self.show_folders();
         let c = self.config.developer.clone();
         std::thread::spawn(move || {
@@ -232,7 +241,7 @@ impl App {
         w.global::<Live>().set_usage_state(1);
         w.global::<Live>().set_usage_now(if whole_disk { tr("Waiting for the password…") } else { String::new() }.into());
         let stop = Arc::new(AtomicBool::new(false));
-        self.disk.stop = stop.clone();
+        self.disk.usage_stop = stop.clone();
         let root = if whole_disk { "/".into() } else { crate::config::home() };
         std::thread::spawn(move || {
             finder::work_in_background();
@@ -351,6 +360,7 @@ pub fn connect(w: &Dashboard) {
     }));
     api.on_folders_remove(|| post(App::remove_folders));
     api.on_usage_measure(|place| post(move |a| a.measure_usage(place == 1)));
+    api.on_usage_stop(|| post(|a| a.disk.usage_stop.store(true, Ordering::Relaxed)));
     api.on_usage_enter(|p| post(move |a| a.enter_folder(&p)));
     api.on_usage_show(|p| show_in_files(&p));
 }
