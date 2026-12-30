@@ -31,6 +31,8 @@ and general best practice. When the owner decides something new that lasts, add 
 
 - **Taskbar:** left click switches percent and used / maximum, right click opens the menu. The menu stays short: pages
   first, then what changes the taskbar, no numbers. Values and their order can be chosen in Settings and in the menu.
+  The item takes as little space as possible: short speeds (`↓5K`), small gaps, and coloured text for high values, no
+  coloured circles or other symbols.
 - **Window:** sober, like a tool for work, not like a generated template. Fluent style, flat, no cards, gradients or
   decoration. Colours only mean a level (orange warning, red critical); dashed lines are levels; charts have a legend.
   Sidebar can be collapsed, "Settings" (not "Ubuntu settings") and the version are at its bottom. Works from 900 × 560.
@@ -77,6 +79,9 @@ Resguard runs all day. Without the window: well under 1% of one core and about 5
 - Rust edition 2024, few dependencies, no `-dev` packages needed to build. Small functions, comments say why.
 - Change rows with `update_model`, so that open controls keep their state. Callbacks that change their own row use `post`.
 - The taskbar font (`icons/`) is loaded by GNOME only at login: avoid changing it, ordinary letters like ↓ need no login.
+- The taskbar text has no colours of its own: `sample.rs` puts invisible signs around high values, `extension.js` paints
+  them. GNOME loads a changed extension only at login, so the old one must be able to live with a new text. `taskbar NAME`
+  in a test script takes a picture of the real taskbar.
 - `App` must not be used inside a callback that `App` itself triggers; "event skipped, the app was busy" means that.
 
 ## Commands

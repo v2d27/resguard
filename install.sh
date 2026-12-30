@@ -15,6 +15,7 @@ desktop="$HOME/.local/share/applications/resguard.desktop"
 icon="$HOME/.local/share/icons/hicolor/scalable/apps/resguard.svg"
 font="$HOME/.local/share/fonts/resguard-icons.ttf"
 uuid="resguard@local"
+new_extension=""
 extension="$HOME/.local/share/gnome-shell/extensions/$uuid"
 tmp=""
 
@@ -73,6 +74,10 @@ install_files() {
   install -Dm644 "$from/ui/icon.svg" "$icon"
   # Only when it changed: Resguard compares its age with the start of GNOME.
   cmp -s "$from/icons/resguard-icons.ttf" "$font" || install -Dm644 "$from/icons/resguard-icons.ttf" "$font"
+  local part
+  for part in extension.js metadata.json; do
+    cmp -s "$from/packaging/gnome-extension/$part" "$extension/$part" || new_extension=1
+  done
   install -Dm644 -t "$extension" "$from/packaging/gnome-extension/metadata.json" "$from/packaging/gnome-extension/extension.js"
   set_extension on
   systemctl --user daemon-reload
@@ -110,7 +115,9 @@ main() {
 
   echo "Resguard is running in the taskbar. Version: $("$bin" --version | cut -d" " -f2)"
   if ! gnome-extensions info "$uuid" 2>/dev/null | grep -qE 'State: (ACTIVE|ENABLED)'; then
-    echo "Log out and in once to get the symbols, and left click = switch format, right click = menu."
+    echo "Log out and in once to get the symbols, colours, and left click = switch format, right click = menu."
+  elif [[ -n "$new_extension" ]]; then
+    echo "Log out and in once to get the new taskbar item. Until then \"!\" may stand before a high value instead of a colour."
   fi
 }
 

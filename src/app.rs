@@ -171,7 +171,7 @@ pub fn test_warning() {
 }
 
 pub fn status() -> String {
-    with(|a| a.label()).unwrap_or_default()
+    with(|a| sample::without_signs(&a.label())).unwrap_or_default()
 }
 
 pub fn clear_limits(applied: &mut Applied) {
@@ -358,10 +358,10 @@ impl App {
     fn tray_state(&self) -> Tray {
         let c = &self.config;
         let pairs = || c.metrics.0.iter().zip(&self.readings);
-        let first = c.metrics.0.iter().find(|m| m.in_panel).filter(|_| icons::in_use(&c.panel));
+        let first = pairs().find(|(m, _)| m.in_panel).filter(|_| icons::in_use(&c.panel));
         let nothing = c.metrics.0.iter().all(|m| !m.in_panel);
         // Without any value the item must still be there to be clicked.
-        let picture = if nothing { Some(Glyph::Cpu) } else { first.and_then(Glyph::of) };
+        let picture = if nothing { Some((Glyph::Cpu, Level::Ok)) } else { first.and_then(|(m, r)| Some((Glyph::of(m)?, level_of(r, m)))) };
         Tray {
             label: self.label(),
             // Steps of 5: a new picture for every percent is work for GNOME that nobody can see.

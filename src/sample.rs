@@ -206,21 +206,23 @@ pub fn percent_text(r: &Reading) -> String {
     format!("{:.0}%", r.percent)
 }
 
-/// Traffic, always with the same number of letters, so that the taskbar does not move: `1.2 MB/s`, ` 85 KB/s`.
-fn speed_text(bytes: f64) -> String {
-    let kb = bytes / 1024.0;
-    let text = match kb {
-        k if k < 999.5 => format!("{k:.0} KB/s"),
-        k if k < 9.95 * 1024.0 => format!("{:.1} MB/s", k / 1024.0),
-        k if k < 999.5 * 1024.0 => format!("{:.0} MB/s", k / 1024.0),
-        k => format!("{:.1} GB/s", k / 1024.0 / 1024.0),
-    };
-    PAD.repeat(8usize.saturating_sub(text.len())) + &text
+/// Number and unit: `85` and `K`, `1.2` and `M`.
+fn speed(bytes: f64) -> (String, char) {
+    match bytes / 1024.0 {
+        k if k < 999.5 => (format!("{k:.0}"), 'K'),
+        k if k < 9.95 * 1024.0 => (format!("{:.1}", k / 1024.0), 'M'),
+        k if k < 999.5 * 1024.0 => (format!("{:.0}", k / 1024.0), 'M'),
+        k => (format!("{:.1}", k / 1024.0 / 1024.0), 'G'),
+    }
 }
 
 /// The most important number: a share, or for the network the speed.
 pub fn main_text(kind: Kind, r: &Reading) -> String {
-    if kind.is_network() { speed_text(r.used).trim_start_matches(PAD).into() } else { percent_text(r) }
+    if !kind.is_network() {
+        return percent_text(r);
+    }
+    let (number, unit) = speed(r.used);
+    format!("{number} {unit}B/s")
 }
 
 /// Long form for the window and the menu.
@@ -236,11 +238,27 @@ pub fn value_text(kind: Kind, r: &Reading) -> String {
 }
 
 const PAD: &str = "\u{2007}"; // blank as wide as a digit
+const THIN: char = '\u{2009}';
 
-/// Short form for the taskbar. Padded so that the text does not jump around.
+/// Around a value over its level, for the GNOME extension, which draws it in colour: start, text for a taskbar without
+/// colours, `PLAIN_END`, value, `END`. They are invisible and have no width.
+const WARN: char = '\u{2061}';
+const CRITICAL: char = '\u{2063}';
+const PLAIN_END: char = '\u{2062}';
+const END: char = '\u{2064}';
+
+/// For everybody who reads the text elsewhere.
+pub fn without_signs(label: &str) -> String {
+    label.replace([WARN, CRITICAL, PLAIN_END, END], "")
+}
+
+/// Short form for the taskbar. Padded so that usual changes do not move the text.
 fn panel_value(kind: Kind, r: &Reading, format: Format) -> String {
     match (format, kind) {
-        (_, Kind::Download | Kind::Upload) => speed_text(r.used),
+        (_, Kind::Download | Kind::Upload) => {
+            let (number, unit) = speed(r.used);
+            format!("{}{number}{unit}", PAD.repeat(2usize.saturating_sub(number.len())))
+        }
         (Format::Value, Kind::Cpu) => format!("{:.1}/{:.0}", r.used, r.max),
         (Format::Value, Kind::Memory | Kind::Swap | Kind::Disk) => {
             format!("{}/{}G", number(r.used / GIB), number(r.max / GIB))
@@ -262,17 +280,20 @@ pub fn panel_label(c: &Config, readings: &[Reading], icons: bool) -> String {
         .filter(|(m, _)| m.in_panel)
         .enumerate()
         .map(|(i, (m, r))| {
-            let mark = match level_of(r, m) {
-                Level::Ok => "",
-                Level::Warn => &c.panel.warn_marker,
-                Level::Critical => &c.panel.critical_marker,
-            };
             let value = panel_value(m.kind, r, c.panel.format);
-            match icons {
-                true if i == 0 && Glyph::of(m).is_some() => format!("{mark}{value}"),
-                true => format!("{} {mark}{value}", icons::text(m)),
-                false => format!("{mark}{} {value}", tr(&m.label)),
-            }
+            let text = match icons {
+                true if i == 0 && Glyph::of(m).is_some() => value,
+                // Arrows are narrow enough to stand right before the number.
+                true if m.kind.is_network() && m.icon.is_empty() => format!("{}{value}", icons::text(m)),
+                true => format!("{}{THIN}{value}", icons::text(m)),
+                false => format!("{} {value}", tr(&m.label)),
+            };
+            let (start, plain) = match level_of(r, m) {
+                Level::Ok => return text,
+                Level::Warn => (WARN, &c.panel.warn_marker),
+                Level::Critical => (CRITICAL, &c.panel.critical_marker),
+            };
+            format!("{start}{plain}{PLAIN_END}{text}{END}")
         })
         .collect();
     parts.join(&c.panel.separator)
@@ -308,12 +329,13 @@ mod tests {
             Reading::default(),
             Reading::default(),
         ];
-        assert_eq!(panel_label(&c, &r, false), "CPU \u{2007}8%     🔴 RAM 94%     DISK 82%");
-        assert_eq!(panel_label(&c, &r, true), "\u{2007}8%     \u{10F5A1} 🔴 94%     \u{10F5A2} 82%");
+        assert_eq!(panel_label(&c, &r, false), "CPU \u{2007}8%   \u{2063}!!\u{2062}RAM 94%\u{2064}   DISK 82%");
+        assert_eq!(without_signs(&panel_label(&c, &r, false)), "CPU \u{2007}8%   !!RAM 94%   DISK 82%");
+        assert_eq!(panel_label(&c, &r, true), "\u{2007}8%   \u{2063}!!\u{2062}\u{10F5A1}\u{2009}94%\u{2064}   \u{10F5A2}\u{2009}82%");
         c.metrics.0[0].icon = "⚙".into();
-        assert!(panel_label(&c, &r, true).starts_with("⚙ \u{2007}8%"), "an own symbol is part of the text");
+        assert!(panel_label(&c, &r, true).starts_with("⚙\u{2009}\u{2007}8%"), "an own symbol is part of the text");
         c.panel.format = Format::Value;
-        assert_eq!(panel_label(&c, &r, false), "CPU 1.0/12     🔴 RAM 14.5/15.4G     DISK 146/177G");
+        assert_eq!(panel_label(&c, &r, false), "CPU 1.0/12   \u{2063}!!\u{2062}RAM 14.5/15.4G\u{2064}   DISK 146/177G");
     }
 
     #[test]
@@ -330,14 +352,14 @@ mod tests {
     }
 
     #[test]
-    fn traffic_always_has_the_same_width() {
-        let texts = [0.0, 1023.0 * 1024.0, 1.2e6, 9.99e6, 118e6, 1.2e9].map(speed_text);
-        assert_eq!(texts, ["\u{2007}\u{2007}0 KB/s", "1.0 MB/s", "1.1 MB/s", "9.5 MB/s", "113 MB/s", "1.1 GB/s"]);
+    fn traffic_is_short_in_the_taskbar() {
+        let texts = [0.0, 1023.0 * 1024.0, 1.2e6, 9.99e6, 118e6, 1.2e9].map(|b| panel_value(Kind::Upload, &traffic(b, 0, None), Format::Value));
+        assert_eq!(texts, ["\u{2007}0K", "1.0M", "1.1M", "9.5M", "113M", "1.1G"]);
         let c = Config::default();
         let mut r = vec![Reading::default(); 7];
         (r[5], r[6]) = (traffic(1.2e6, 0, None), traffic(85.0 * 1024.0, 0, None));
-        assert!(panel_label(&c, &r, true).ends_with("     ↓ 1.1 MB/s     ↑ \u{2007}85 KB/s"));
-        assert!(panel_label(&c, &r, false).ends_with("     DOWN 1.1 MB/s     UP \u{2007}85 KB/s"));
+        assert!(panel_label(&c, &r, true).ends_with("   ↓1.1M   ↑85K"));
+        assert!(panel_label(&c, &r, false).ends_with("   DOWN 1.1M   UP 85K"));
     }
 
     #[test]

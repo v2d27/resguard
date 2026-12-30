@@ -10,6 +10,7 @@
 #   click X Y       press the left button there   move X Y         only move the mouse
 #   close_window    close the Resguard window     menu             texts of the taskbar menu
 #   cpu PID         processor time used so far, in microseconds
+#   taskbar NAME    picture of the real taskbar, target/session/NAME.png
 # Needs: gnome-shell Xwayland ffmpeg python3
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -37,6 +38,11 @@ case "$1 $2" in "--system show" | "--system --no-pager" | "--system cat") exec /
 exit 1
 SH
 chmod +x "$tmp/bin/"*
+# The own extension and symbols, as after an installation and a new login.
+ours="$tmp/home/.local/share"
+install -Dm644 -t "$ours/gnome-shell/extensions/resguard@local" packaging/gnome-extension/*
+install -Dm644 -t "$ours/fonts" icons/resguard-icons.ttf
+touch -d 2020-01-01 "$ours/fonts/resguard-icons.ttf"
 timeout "${SECONDS_MAX:-90}" env -i PATH="$tmp/bin:/usr/bin:/bin" LANG=en_US.UTF-8 USER="$USER" HOME="$tmp/home" \
   XDG_RUNTIME_DIR="$tmp/run" XDG_CURRENT_DESKTOP=ubuntu:GNOME GNOME_SHELL_SESSION_MODE=ubuntu XDG_SESSION_TYPE=wayland \
   LIBGL_ALWAYS_SOFTWARE=1 b="$program" out="$out" tools="$PWD/tools/session" \

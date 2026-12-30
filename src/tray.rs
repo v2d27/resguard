@@ -27,7 +27,7 @@ pub struct Tray {
     pub label: String,
     pub bars: Vec<(f64, Level)>,
     /// Symbol of the first value; without it the bars are drawn.
-    pub picture: Option<Glyph>,
+    pub picture: Option<(Glyph, Level)>,
     pub toggle_text: String,
     /// `Silent until 17:30`, or empty.
     pub silent: String,
@@ -76,9 +76,10 @@ fn color(l: Level) -> [u8; 4] {
     }
 }
 
-fn symbol(g: Glyph) -> Icon {
-    // White like the text of the taskbar.
-    let data = g.pixels().iter().flat_map(|a| [*a, 255, 255, 255]).collect();
+fn symbol(g: Glyph, l: Level) -> Icon {
+    // Like the text next to it: white, or the colour of the level.
+    let [_, red, green, blue] = if l == Level::Ok { [255; 4] } else { color(l) };
+    let data = g.pixels().iter().flat_map(|a| [*a, red, green, blue]).collect();
     Icon { width: SIZE as i32, height: SIZE as i32, data }
 }
 
@@ -117,10 +118,10 @@ impl ksni::Tray for Tray {
         "Resguard".into()
     }
     fn icon_pixmap(&self) -> Vec<Icon> {
-        vec![self.picture.map_or_else(|| icon(&self.bars), symbol)]
+        vec![self.picture.map_or_else(|| icon(&self.bars), |(g, l)| symbol(g, l))]
     }
     fn icon_accessible_desc(&self) -> String {
-        trf("Resource usage: {}", &[&self.label])
+        trf("Resource usage: {}", &[&crate::sample::without_signs(&self.label)])
     }
     fn x_ayatana_label(&self) -> String {
         self.label.clone()

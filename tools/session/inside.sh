@@ -1,5 +1,7 @@
 # Part of tools/test-session.sh: starts the desktop, then runs the test script.
-gnome-shell --headless --wayland --no-x11 --wayland-display wl-test --virtual-monitor 1400x900 > "$HOME/shell.log" 2>&1 &
+gsettings set org.gnome.shell enabled-extensions "['resguard@local']"
+# Unsafe mode allows pictures of the taskbar.
+gnome-shell --unsafe-mode --headless --wayland --no-x11 --wayland-display wl-test --virtual-monitor 1600x960 > "$HOME/shell.log" 2>&1 &
 shell=$!
 for _ in $(seq 60); do [[ -S $XDG_RUNTIME_DIR/wl-test ]] && break; sleep .25; done
 sleep 2
@@ -14,6 +16,10 @@ click() { python3 "$tools/x11.py" click "$1" "$2"; }
 move() { python3 "$tools/x11.py" move "$1" "$2"; }
 close_window() { python3 "$tools/x11.py" close; }
 menu() { python3 "$tools/menu.py"; }
+taskbar() {
+  gdbus call --session --dest org.gnome.Shell.Screenshot --object-path /org/gnome/Shell/Screenshot \
+    --method org.gnome.Shell.Screenshot.ScreenshotArea 900 0 700 32 false "$out/$1.png" > /dev/null
+}
 cpu() { cat "/proc/$1/task/"*/schedstat | awk '{ s += $1 } END { printf "%d", s / 1000 }'; }
 
 source "$1" >&3 2>&3

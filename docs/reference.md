@@ -14,11 +14,13 @@ Symbols for processor, memory and disk stand in front of the numbers; Settings c
 settings file, `icon` of a metric takes any other text or emoji. The symbols are a small font
 (`tools/make-icons.py`), which GNOME loads at the next login.
 
-🟠 marks a value over the warning level, 🔴 over the critical level.
+A value over the warning level is orange, over the critical level red. Where the taskbar cannot show colours, for example
+before the first login after an installation, `!` and `!!` stand before the value instead (`warn_marker`, `critical_marker`).
+Speeds are short: `↓5K` is 5 KB/s, `↓1.2M` is 1.2 MB/s.
 
 Ubuntu opens the menu of a taskbar item on a left click and does not let the app change that. `install.sh`
-therefore adds a small GNOME extension (`packaging/gnome-extension`) that sends the left click to Resguard.
-GNOME loads it at the next login; without it both buttons open the menu. The usage text is drawn by GNOME,
+therefore adds a small GNOME extension (`packaging/gnome-extension`) that sends the left click to Resguard and draws the
+colours. GNOME loads it at the next login; without it both buttons open the menu. The usage text is drawn by GNOME,
 the window and the warning tooltip by Slint.
 
 The menu opens the most used pages, silences the warnings, chooses the values in the taskbar, sets how often usage is

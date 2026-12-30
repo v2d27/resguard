@@ -87,6 +87,7 @@ pub struct Panel {
     /// `icons` or `text` in front of the numbers.
     pub labels: Labels,
     pub separator: String,
+    /// Before a value over its level where the taskbar cannot show colours.
     pub warn_marker: String,
     pub critical_marker: String,
     /// Left click, needs the GNOME helper extension from `packaging/`.
@@ -509,9 +510,9 @@ impl Default for Panel {
         Self {
             format: Format::Percent,
             labels: Labels::Icons,
-            separator: "     ".into(),
-            warn_marker: "🟠 ".into(),
-            critical_marker: "🔴 ".into(),
+            separator: "   ".into(),
+            warn_marker: "!".into(),
+            critical_marker: "!!".into(),
             click: Gesture::Toggle,
             double_click: Gesture::Open,
             middle_click: Gesture::Toggle,
@@ -701,7 +702,7 @@ impl Default for Cleanup {
 }
 
 impl Config {
-    const SETTINGS_VERSION: u32 = 2;
+    const SETTINGS_VERSION: u32 = 3;
 
     /// The file holds complete lists, so new entries must be added to files of older versions.
     fn upgrade(&mut self) {
@@ -716,6 +717,19 @@ impl Config {
             for new in Metrics::default().0.into_iter().filter(|m| m.kind.is_network()) {
                 if !self.metrics.0.iter().any(|m| m.kind == new.kind) {
                     self.metrics.0.push(new);
+                }
+            }
+        }
+        if self.general.settings_version < 3 {
+            // Coloured text instead of circles, and less space. Own choices stay.
+            let (p, new) = (&mut self.panel, Panel::default());
+            for (old, value, new) in [
+                ("     ", &mut p.separator, new.separator),
+                ("🟠 ", &mut p.warn_marker, new.warn_marker),
+                ("🔴 ", &mut p.critical_marker, new.critical_marker),
+            ] {
+                if value == old {
+                    *value = new;
                 }
             }
         }
@@ -846,6 +860,13 @@ mod tests {
         c.cleanup.actions.truncate(1);
         let again = Config::parse(&toml::to_string_pretty(&c).unwrap()).unwrap();
         assert_eq!(again.cleanup.actions.len(), 1, "removed entries do not come back");
+    }
+
+    #[test]
+    fn older_files_get_the_narrow_taskbar() {
+        let c = Config::parse("[general]\nsettings_version=2\n[panel]\nseparator='     '\nwarn_marker='🟠 '\ncritical_marker='X'\n").unwrap();
+        assert_eq!((c.panel.separator.as_str(), c.panel.warn_marker.as_str()), ("   ", "!"));
+        assert_eq!(c.panel.critical_marker, "X", "own values are kept");
     }
 
     #[test]

@@ -36,7 +36,7 @@ curl -fsSL https://github.com/v2d27/resguard/releases/latest/download/install.sh
 
 - **Left click** on the numbers switches between percent and used / maximum.
 - **Right click** opens the menu, and from there the window.
-- 🟠 means high, 🔴 means critical.
+- An orange value is high, a red one is critical.
 
 | Page | For |
 |---|---|
