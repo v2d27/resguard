@@ -4,9 +4,29 @@ import { Api, Live, CleanView } from "api.slint";
 
 export component CleanPage inherits VerticalLayout {
     in property <[CleanView]> rows;
+    callback see-folders;
     property <bool> sure;
     spacing: 14px;
+    HorizontalLayout {
+        spacing: 14px;
+        if Live.clean-state != 1: Action {
+            text: Live.clean-time == "" ? @tr("Scan") : @tr("Scan again"); primary: Live.clean-time == "";
+            enabled: Live.clean-state == 0 && Live.folders-state != 1 && Live.folders-state != 3;
+            clicked => { root.sure = false; Api.clean-scan(); }
+        }
+        if Live.clean-state == 1: Action { text: @tr("Stop"); clicked => { Api.folders-stop(); } }
+        VerticalLayout {
+            horizontal-stretch: 1; alignment: center;
+            Hint { text: Live.clean-state == 1 ? @tr("Scanning…") : Live.clean-time; }
+        }
+    }
     Hint { text: Live.clean-disk; font-size: 14px; }
+    if Live.clean-time == "" && Live.clean-state == 0: Hint { text: @tr("Not scanned yet. The scan looks at caches, logs, Docker and developer folders. Nothing is removed."); }
+    if Live.folders-state != 0: HorizontalLayout {
+        spacing: 14px; padding-right: 14px;
+        Hint { text: @tr("Developer folders") + ": " + (Live.folders-state == 1 ? @tr("Scanning…") : Live.folders-total); vertical-alignment: center; horizontal-stretch: 1; overflow: elide; wrap: no-wrap; }
+        Action { text: @tr("See"); quiet: true; clicked => { root.see-folders(); } }
+    }
     if Live.clean-held != "": Hint { text: Live.clean-held; color: Theme.warn; }
     ScrollView { vertical-stretch: 1; VerticalLayout {
         padding-right: 14px; alignment: start;

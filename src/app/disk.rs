@@ -1,4 +1,4 @@
-//! Developer folders and the largest files on the page "Free disk space".
+//! Developer folders and the largest files on the page "Disk cleanup".
 
 use super::{App, first_line, model, post, update_model};
 use crate::events::What;
@@ -20,14 +20,14 @@ const AGES: [i64; 4] = [0, 30, 90, 365];
 
 #[derive(Default)]
 pub struct Disk {
-    found: Vec<Found>,
+    pub(super) found: Vec<Found>,
     chosen: HashSet<PathBuf>,
     open: HashSet<usize>,
     age: usize,
     /// 0 nothing yet, 1 searching, 2 done, 3 removing
-    state: i32,
+    pub(super) state: i32,
     stopped: bool,
-    stop: Arc<AtomicBool>,
+    pub(super) stop: Arc<AtomicBool>,
     usage: Option<Usage>,
     folder: PathBuf,
 }
@@ -136,7 +136,7 @@ impl App {
         t
     }
 
-    fn find_folders(&mut self) {
+    pub(super) fn find_folders(&mut self) {
         if matches!(self.disk.state, 1 | 3) {
             return;
         }
@@ -159,6 +159,9 @@ impl App {
                 a.disk.state = 2;
                 a.disk.stopped = stopped;
                 a.show_folders();
+                if !stopped {
+                    a.save_scan();
+                }
             });
         });
     }
@@ -217,6 +220,7 @@ impl App {
                     a.say(&trf("Not removed: {}", &[&p]), true);
                 }
                 a.show_folders();
+                a.save_scan();
             });
         });
     }

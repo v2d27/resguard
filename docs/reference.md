@@ -95,9 +95,11 @@ and force it if needed, pause it, or only tell you. All of them are off at first
 - Levels for one process are a share of the whole computer: 50% of the processor is half of all cores.
 - Everything that was done is listed under Warnings > History.
 
-## Free disk space
+## Disk cleanup
 
-**Clean up** shows what can be removed on the whole computer and how much it frees. Choose, then confirm once.
+**Clean up** shows what can be removed on the whole computer and how much it frees. "Scan" looks at everything, developer
+folders too. Nothing is scanned by itself: the page shows the last scan and its time, also after a restart
+(`~/.local/state/resguard/scan.json`). Choose, then confirm once.
 
 - *Without a password:* trash, caches of developer tools and browsers, Docker build cache, images without a container and
   stopped containers, own files in `/tmp` and `/var/tmp` unused for 10 days, files in `~/.cache` unused for 90 days. The

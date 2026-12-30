@@ -171,7 +171,7 @@ impl ksni::Tray for Tray {
             item(&tr("Open Resguard"), Event::Open(0)),
             item(&tr("Processes"), Event::Open(6)),
             item(&tr("Limits"), Event::Open(1)),
-            item(&tr("Free disk space"), Event::Open(4)),
+            item(&tr("Disk cleanup"), Event::Open(4)),
             MenuItem::Separator,
             silence,
             values.into(),

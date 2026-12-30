@@ -7,6 +7,7 @@
 
 use crate::config::{Developer, FolderKind};
 use crate::units::glob;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs::{Metadata, read_dir, read_to_string, symlink_metadata};
 use std::os::unix::ffi::OsStrExt;
@@ -16,14 +17,14 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Why a folder is shown but cannot be chosen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Keep {
     InUse,
     Tracked,
     State,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Found {
     pub path: PathBuf,
     /// Position in `Developer::kinds`.

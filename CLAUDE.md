@@ -46,7 +46,7 @@ and general best practice. When the owner decides something new that lasts, add 
   Nothing about the computer is sent.
 - **Safety:** limits and automatic actions are off until switched on. Nothing is removed or ended without a confirmation or
   a countdown. No password is stored, no free text runs as administrator, passwords of processes are not shown.
-- **Free disk space** covers the whole computer: choose several, one confirmation, one password. Never Docker volumes, `/usr`
+- **Disk cleanup** scans only when somebody presses "Scan", and shows the last scan with its time. It covers the whole computer: choose several, one confirmation, one password. Never Docker volumes, `/usr`
   or `/var/lib` by hand. What runs as administrator is fixed in `src/cleaning.rs`, never taken from the settings file.
 - **Texts:** simple words and short sentences. Every text has a Vietnamese one in
   `translations/vi/LC_MESSAGES/resguard.po`; a test fails otherwise.
@@ -77,7 +77,7 @@ Resguard runs all day. Without the window: well under 1% of one core and about 5
 | `src/auto.rs`, `app/actions.rs` | Automatic actions |
 | `src/config.rs` | All settings, `~/.config/resguard/config.toml`. New entries in lists need a step in `upgrade` |
 | `src/tray.rs`, `packaging/gnome-extension` | Taskbar item (D-Bus) and the left click |
-| `src/cleaning.rs`, `finder.rs`, `app/cleaning.rs`, `app/disk.rs` | Free disk space: clean up, folders, largest files |
+| `src/cleaning.rs`, `finder.rs`, `app/cleaning.rs`, `app/disk.rs` | Disk cleanup: clean up, folders, largest files |
 | `src/update.rs`, `app/about.rs` | New versions |
 | `ui/*.slint` | `app.slint` window, `theme.slint` and `widgets.slint` parts, `api.slint` callbacks (`Api`) and values (`Live`) |
 

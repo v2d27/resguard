@@ -607,6 +607,7 @@ impl App {
     fn window_closed(&mut self) {
         self.window = None;
         self.performance.forget_rows();
+        self.forget_scan();
         // The parts of the window are freed a moment later.
         Timer::single_shot(Duration::from_secs(1), crate::memory::trim);
         self.apps = vec![];
@@ -654,7 +655,7 @@ impl App {
                 self.show_system();
             }
             4 => {
-                self.measure_cleanup();
+                self.open_cleanup();
                 self.show_folders();
                 self.show_usage();
             }
@@ -1391,7 +1392,11 @@ mod tests {
         slider.set_accessible_value("60");
         assert_eq!(log.take(), ["set 0 cpu 60"]);
 
-        press(&w, "Free disk space");
+        press(&w, "Disk cleanup");
+        let l = log.clone();
+        w.global::<Api>().on_clean_scan(move || l.borrow_mut().push("scan".into()));
+        press(&w, "Scan");
+        assert_eq!(log.take(), ["scan"]);
         press(&w, "Clean up chosen");
         assert!(log.borrow().is_empty(), "nothing is chosen");
         press(&w, "Trash");
@@ -1468,7 +1473,7 @@ mod tests {
         live.set_service(service(true));
         assert!(ElementHandle::find_by_accessible_label(&w, "Stop").next().is_none(), "protected services have no buttons");
 
-        press(&w, "Free disk space");
+        press(&w, "Disk cleanup");
         press(&w, "Developer folders");
         press(&w, "Remove chosen folders");
         assert!(log.borrow().is_empty(), "removing folders needs a second click");
@@ -1669,6 +1674,7 @@ mod tests {
             clean("", "Ubuntu package downloads", "Packages that are installed already. They are downloaded again when needed.", "390 MB", false),
         ]));
         w.global::<Live>().set_clean_disk("412 GB of 468 GB used, 56 GB free. About 17.7 GB can be cleaned.".into());
+        w.global::<Live>().set_clean_time("Last scan: 2026-12-29 14:02".into());
         w.global::<Live>().set_clean_chosen("3 chosen, frees about 13.6 GB".into());
         made_up_pages(&w);
         let wave = |base: f32, size: f32, speed: f32| (0..100).map(|i| {

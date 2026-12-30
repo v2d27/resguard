@@ -154,7 +154,7 @@ export component Dashboard inherits Window {
                     { id: 1, text: @tr("Limits"), icon: @image-url("icons/limits.svg") },
                     { id: 2, text: @tr("Warnings"), icon: @image-url("icons/warnings.svg") },
                     { id: 10, text: @tr("Automatic actions"), icon: @image-url("icons/actions.svg") },
-                    { id: 4, text: @tr("Free disk space"), icon: @image-url("icons/disk.svg") },
+                    { id: 4, text: @tr("Disk cleanup"), icon: @image-url("icons/disk.svg") },
                 ]: n := NavItem {
                     text: t.text; icon: t.icon; active: root.tab == t.id; collapsed: root.collapsed;
                     clicked => { root.tab = t.id; }
@@ -435,11 +435,11 @@ export component Dashboard inherits Window {
                 padding: 28px; padding-top: 22px; padding-right: 14px; spacing: 16px;
                 VerticalLayout {
                     spacing: 4px;
-                    Title { text: @tr("Free disk space"); }
+                    Title { text: @tr("Disk cleanup"); }
                     Hint { text: @tr("Remove files that are safe to lose. Nothing is removed until you confirm."); font-size: 14px; }
                 }
                 Tabs { options: [@tr("Clean up"), @tr("Developer folders"), @tr("Largest files")]; current: root.disk-tab; chosen(i) => { root.disk-tab = i; } }
-                if root.disk-tab == 0: CleanPage { rows: root.cleanup; }
+                if root.disk-tab == 0: CleanPage { rows: root.cleanup; see-folders => { root.disk-tab = 1; } }
                 if root.disk-tab == 1: FoldersPage { }
                 if root.disk-tab == 2: UsagePage { }
             }

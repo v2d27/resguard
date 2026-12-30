@@ -87,6 +87,7 @@ export global Api {
     callback system-undo();
     callback clean-choose(int, bool);
     callback clean-run();
+    callback clean-scan();
     callback upgrade();
     callback look-for-update();
     callback open-link(int);
@@ -216,6 +217,8 @@ export global Live {
     in property <int> folders-age;
 
     in property <string> clean-disk;
+    // Empty: never scanned
+    in property <string> clean-time;
     in property <string> clean-held;
     in property <string> clean-chosen;
     // 0 ready, 1 measuring, 2 cleaning

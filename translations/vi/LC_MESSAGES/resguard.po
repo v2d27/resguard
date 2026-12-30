@@ -33,8 +33,8 @@ msgstr "Giới hạn"
 msgid "Warnings"
 msgstr "Cảnh báo"
 
-msgid "Free disk space"
-msgstr "Dọn ổ đĩa"
+msgid "Disk cleanup"
+msgstr "Dọn dẹp ổ đĩa"
 
 msgid "Percentage"
 msgstr "Phần trăm"
@@ -2060,3 +2060,24 @@ msgstr "Một số thư mục chỉ đọc được khi có mật khẩu quản 
 
 msgid "Memory on the disk (swap). Ubuntu needs it."
 msgstr "Bộ nhớ trên ổ đĩa (swap). Ubuntu cần nó."
+
+msgid "Scan"
+msgstr "Quét"
+
+msgid "Scan again"
+msgstr "Quét lại"
+
+msgid "Scanning…"
+msgstr "Đang quét…"
+
+msgid "Last scan: {}"
+msgstr "Lần quét gần nhất: {}"
+
+msgid "Not scanned yet. The scan looks at caches, logs, Docker and developer folders. Nothing is removed."
+msgstr "Chưa quét. Lần quét sẽ xem bộ đệm, nhật ký, Docker và thư mục của lập trình viên. Không có gì bị xóa."
+
+msgid "See"
+msgstr "Xem"
+
+msgid "The scan was stopped early."
+msgstr "Đã dừng quét sớm."
