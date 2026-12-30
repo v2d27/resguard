@@ -81,7 +81,7 @@ fn has(dir: &Path, patterns: &[String]) -> bool {
 }
 
 /// The kind a folder belongs to, judged by its name and by what is in and beside it.
-fn kind_of(path: &Path, kinds: &[FolderKind]) -> Option<usize> {
+pub fn kind_of(path: &Path, kinds: &[FolderKind]) -> Option<usize> {
     let name = path.file_name()?.to_str()?;
     let parent = path.parent()?;
     kinds.iter().position(|k| {

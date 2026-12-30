@@ -2081,3 +2081,381 @@ msgstr "Xem"
 
 msgid "The scan was stopped early."
 msgstr "Đã dừng quét sớm."
+
+msgid "A computer that does not answer in between is normal."
+msgstr "Một máy ở giữa không trả lời là bình thường."
+
+msgid "A program still has files open on it. Close it and try again."
+msgstr "Một chương trình vẫn đang mở tệp trên đó. Hãy đóng nó rồi thử lại."
+
+msgid "Actions"
+msgstr "Thao tác"
+
+msgid "All containers"
+msgstr "Tất cả container"
+
+msgid "Asked to end: {}"
+msgstr "Đã yêu cầu kết thúc: {}"
+
+msgid "Asking every computer on the way. This takes some seconds."
+msgstr "Đang hỏi từng máy trên đường đi. Việc này mất vài giây."
+
+msgid "Automatic"
+msgstr "Tự động"
+
+msgid "Bring {} files back from the trash"
+msgstr "Đưa {} tệp ra khỏi thùng rác"
+
+msgid "Cable"
+msgstr "Cáp mạng"
+
+msgid "Cancel"
+msgstr "Hủy"
+
+msgid "Changed {}"
+msgstr "Sửa đổi {}"
+
+msgid "Choose all but the oldest"
+msgstr "Chọn tất cả trừ tệp cũ nhất"
+
+msgid "Choose none"
+msgstr "Bỏ chọn tất cả"
+
+msgid "Clear the failure of {}"
+msgstr "Xóa trạng thái lỗi của {}"
+
+msgid "Command:"
+msgstr "Lệnh:"
+
+msgid "Compares your files over 1 MB byte by byte. Hidden folders and developer folders are left out. Nothing is changed."
+msgstr "So sánh từng byte các tệp trên 1 MB của bạn. Bỏ qua thư mục ẩn và thư mục của lập trình viên. Không có gì bị thay đổi."
+
+msgid "Computer"
+msgstr "Máy"
+
+msgid "Container"
+msgstr "Container"
+
+msgid "Containers"
+msgstr "Container"
+
+msgid "Containers on this computer, and what they need on the disk."
+msgstr "Các container trên máy này và dung lượng ổ đĩa chúng cần."
+
+msgid "Continue the container {}"
+msgstr "Tiếp tục container {}"
+
+msgid "Continue {}"
+msgstr "Tiếp tục {}"
+
+msgid "Did not work"
+msgstr "Không thành công"
+
+msgid "Do it"
+msgstr "Thực hiện"
+
+msgid "Do not start {} together with Ubuntu"
+msgstr "Không khởi động {} cùng Ubuntu"
+
+msgid "Does not answer"
+msgstr "Không trả lời"
+
+msgid "Duplicate files"
+msgstr "Tệp trùng lặp"
+
+msgid "Everything that uses this connection is cut off, also a remote login to this computer. It stays off until you turn it on again or restart."
+msgstr "Mọi thứ dùng kết nối này sẽ bị ngắt, kể cả đăng nhập từ xa vào máy này. Kết nối tắt cho đến khi bạn bật lại hoặc khởi động lại máy."
+
+msgid "Everything that was changed inside the container is lost. Its volumes and its image stay."
+msgstr "Mọi thay đổi bên trong container sẽ mất. Volume và image của nó vẫn còn."
+
+msgid "Everything that was changed through Resguard, and what it may do by itself."
+msgstr "Mọi thay đổi được thực hiện qua Resguard, và những gì nó được phép tự làm."
+
+msgid "Firewall"
+msgstr "Tường lửa"
+
+msgid "Forced to end: {}"
+msgstr "Đã buộc kết thúc: {}"
+
+msgid "Has a problem"
+msgstr "Có vấn đề"
+
+msgid "Image"
+msgstr "Image"
+
+msgid "Images"
+msgstr "Image"
+
+msgid "Images are the templates of containers. All unused ones together can be removed under Disk cleanup."
+msgstr "Image là khuôn mẫu của container. Có thể xóa cùng lúc mọi image không dùng trong Dọn dẹp ổ đĩa."
+
+msgid "It goes on where it was."
+msgstr "Nó chạy tiếp từ chỗ đã dừng."
+
+msgid "It has to be downloaded or built again when it is needed. Images that a container uses are not removed."
+msgstr "Khi cần sẽ phải tải hoặc tạo lại. Image đang được container dùng sẽ không bị xóa."
+
+msgid "It is not available for a moment."
+msgstr "Nó sẽ không hoạt động trong chốc lát."
+
+msgid "It keeps running now, but does not start with the computer any more."
+msgstr "Nó vẫn chạy lúc này, nhưng không còn khởi động cùng máy nữa."
+
+msgid "It stands still and keeps its memory until it goes on."
+msgstr "Nó đứng yên và giữ bộ nhớ cho đến khi được tiếp tục."
+
+msgid "It starts with the computer from now on."
+msgstr "Từ giờ nó khởi động cùng máy."
+
+msgid "Let {} load its settings again"
+msgstr "Cho {} nạp lại cài đặt"
+
+msgid "Log, newest first"
+msgstr "Nhật ký, mới nhất ở trên"
+
+msgid "Look for equal files"
+msgstr "Tìm tệp giống nhau"
+
+msgid "Lost"
+msgstr "Mất gói"
+
+msgid "Mount {}"
+msgstr "Gắn {}"
+
+msgid "Mount…"
+msgstr "Gắn…"
+
+msgid "Move to the trash…"
+msgstr "Chuyển vào thùng rác…"
+
+msgid "Move {} files to the trash"
+msgstr "Chuyển {} tệp vào thùng rác"
+
+msgid "Name or address, for example example.org"
+msgstr "Tên hoặc địa chỉ, ví dụ example.org"
+
+msgid "New connections from outside are refused, also a remote login (SSH), unless a rule allows them. Your own connections to the outside keep working. Ports of Docker containers are not covered."
+msgstr "Kết nối mới từ bên ngoài bị từ chối, kể cả đăng nhập từ xa (SSH), trừ khi có quy tắc cho phép. Kết nối từ máy bạn ra ngoài vẫn hoạt động. Cổng của container Docker không được bảo vệ."
+
+msgid "No equal files over 1 MB found."
+msgstr "Không tìm thấy tệp giống nhau nào trên 1 MB."
+
+msgid "Nobody knows the name {}."
+msgstr "Không ai biết tên {}."
+
+msgid "Not used by a container"
+msgstr "Không có container nào dùng"
+
+msgid "Nothing was changed yet."
+msgstr "Chưa có thay đổi nào."
+
+msgid "Nothing was written."
+msgstr "Chưa ghi gì cả."
+
+msgid "Off"
+msgstr "Tắt"
+
+msgid "On"
+msgstr "Bật"
+
+msgid "One equal file of each stays. Every file is compared with it once more before it is moved. The space comes back when you empty the trash."
+msgstr "Mỗi nhóm giữ lại một tệp. Mỗi tệp được so sánh lại một lần nữa trước khi chuyển. Dung lượng chỉ được trả lại khi bạn dọn thùng rác."
+
+msgid "One of the equal files has to stay."
+msgstr "Phải giữ lại một trong các tệp giống nhau."
+
+msgid "Other computers in your network can reach every open port of this computer."
+msgstr "Các máy khác trong mạng có thể truy cập mọi cổng đang mở của máy này."
+
+msgid "Pause the container {}"
+msgstr "Tạm dừng container {}"
+
+msgid "Pause {}"
+msgstr "Tạm dừng {}"
+
+msgid "Port"
+msgstr "Cổng"
+
+msgid "Ports"
+msgstr "Cổng"
+
+msgid "Programs cannot use the files on it any more. Nothing is deleted. It does not work while a program has a file open there."
+msgstr "Các chương trình không dùng được tệp trên đó nữa. Không có gì bị xóa. Không thực hiện được khi còn chương trình đang mở tệp ở đó."
+
+msgid "Read again"
+msgstr "Đọc lại"
+
+msgid "Remove the container {}"
+msgstr "Xóa container {}"
+
+msgid "Remove the image {}"
+msgstr "Xóa image {}"
+
+msgid "Remove…"
+msgstr "Xóa…"
+
+msgid "Restart the container {}"
+msgstr "Khởi động lại container {}"
+
+msgid "Restart {}"
+msgstr "Khởi động lại {}"
+
+msgid "Show the rules"
+msgstr "Xem quy tắc"
+
+msgid "Show the way"
+msgstr "Xem đường đi"
+
+msgid "Start the container {}"
+msgstr "Khởi động container {}"
+
+msgid "Start {}"
+msgstr "Khởi động {}"
+
+msgid "Start {} together with Ubuntu"
+msgstr "Khởi động {} cùng Ubuntu"
+
+msgid "Stop the container {}"
+msgstr "Dừng container {}"
+
+msgid "Stop {}"
+msgstr "Dừng {}"
+
+msgid "Test the port"
+msgstr "Kiểm tra cổng"
+
+msgid "The computer uses this connection again."
+msgstr "Máy dùng lại kết nối này."
+
+msgid "The files on it can be used afterwards."
+msgstr "Sau đó có thể dùng các tệp trên đó."
+
+msgid "The firewall of Ubuntu (ufw) decides which connections from outside are let in."
+msgstr "Tường lửa của Ubuntu (ufw) quyết định kết nối nào từ bên ngoài được vào."
+
+msgid "The name cannot be read."
+msgstr "Không đọc được tên."
+
+msgid "The programs in it end and start again. Connections to them are cut."
+msgstr "Các chương trình trong đó kết thúc rồi chạy lại. Kết nối đến chúng bị ngắt."
+
+msgid "The programs in it end. What they saved stays."
+msgstr "Các chương trình trong đó kết thúc. Những gì đã lưu vẫn còn."
+
+msgid "The programs in it run again."
+msgstr "Các chương trình trong đó chạy lại."
+
+msgid "The programs in it stand still and keep their memory."
+msgstr "Các chương trình trong đó đứng yên và giữ bộ nhớ."
+
+msgid "The way to {}"
+msgstr "Đường đi đến {}"
+
+msgid "They go back to the folders they were in. Files that exist there are not overwritten."
+msgstr "Chúng trở về thư mục cũ. Tệp đã có ở đó không bị ghi đè."
+
+msgid "This cannot be undone."
+msgstr "Không thể hoàn tác việc này."
+
+msgid "Time"
+msgstr "Thời gian"
+
+msgid "Turn connections on and off"
+msgstr "Bật và tắt kết nối"
+
+msgid "Turn off the connection {}"
+msgstr "Tắt kết nối {}"
+
+msgid "Turn off the firewall"
+msgstr "Tắt tường lửa"
+
+msgid "Turn off…"
+msgstr "Tắt…"
+
+msgid "Turn on the connection {}"
+msgstr "Bật kết nối {}"
+
+msgid "Turn on the firewall"
+msgstr "Bật tường lửa"
+
+msgid "Turn on…"
+msgstr "Bật…"
+
+msgid "Type a name or an address first."
+msgstr "Hãy nhập tên hoặc địa chỉ trước."
+
+msgid "Type a name or an address, and a port from 1 to 65535."
+msgstr "Hãy nhập tên hoặc địa chỉ, và cổng từ 1 đến 65535."
+
+msgid "Undo…"
+msgstr "Hoàn tác…"
+
+msgid "Unmount {}"
+msgstr "Tháo {}"
+
+msgid "Unmount…"
+msgstr "Tháo…"
+
+msgid "Used by {} containers"
+msgstr "Được {} container dùng"
+
+msgid "Volumes"
+msgstr "Volume"
+
+msgid "Volumes hold the data of containers, for example databases. Resguard never removes them."
+msgstr "Volume chứa dữ liệu của container, ví dụ cơ sở dữ liệu. Resguard không bao giờ xóa chúng."
+
+msgid "Wait until the last action has ended."
+msgstr "Hãy chờ thao tác trước kết thúc."
+
+msgid "What depends on it stops working until it runs again."
+msgstr "Những gì phụ thuộc vào nó sẽ ngừng hoạt động cho đến khi nó chạy lại."
+
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+msgid "Without a name"
+msgstr "Không có tên"
+
+msgid "Working… Ubuntu may ask for the administrator password."
+msgstr "Đang thực hiện… Ubuntu có thể hỏi mật khẩu quản trị viên."
+
+msgid "You can undo this under Actions."
+msgstr "Bạn có thể hoàn tác trong mục Thao tác."
+
+msgid "not mounted"
+msgstr "chưa gắn"
+
+msgid "on"
+msgstr "đang bật"
+
+msgid "{} are used more than once."
+msgstr "{} bị dùng trùng lặp."
+
+msgid "{} does not answer. The computer is off, or a firewall is in between."
+msgstr "{} không trả lời. Máy đó đang tắt, hoặc có tường lửa ở giữa."
+
+msgid "{} equal files, {} each"
+msgstr "{} tệp giống nhau, mỗi tệp {}"
+
+msgid "{} files stayed: {}"
+msgstr "{} tệp vẫn còn: {}"
+
+msgid "{} has changed"
+msgstr "{} đã thay đổi"
+
+msgid "{} is closed. The computer answers, but no program waits there."
+msgstr "{} đang đóng. Máy có trả lời, nhưng không có chương trình nào chờ ở đó."
+
+msgid "{} is not in the trash any more"
+msgstr "{} không còn trong thùng rác"
+
+msgid "{} is open. It answered after {} ms."
+msgstr "{} đang mở. Trả lời sau {} ms."
+
+msgid "Move {} to the trash"
+msgstr "Chuyển {} vào thùng rác"
+
+msgid "Bring {} back from the trash"
+msgstr "Đưa {} ra khỏi thùng rác"

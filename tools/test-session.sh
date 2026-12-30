@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs a test script against a real Resguard in a GNOME session of its own, without a visible window.
 # Your desktop, settings and services are not touched: HOME is a temporary folder, and systemctl, pkexec
-# and notify-send are replaced by scripts that only write down what they were asked. docker, snap and find
-# only look. Processes are the real ones: never press "End" on one that the test did not start.
+# and notify-send are replaced by scripts that only write down what they were asked. docker, snap, find and nmcli
+# only look; mounting and the firewall are refused, and only files of the test go to a trash. Processes are the real ones: never press "End" on one that the test did not start.
 #   tools/test-session.sh my-test.sh [program]      (program: target/release/resguard)
 # The test script can use:
 #   $b              the program                   $shell           process number of gnome-shell
@@ -10,6 +10,7 @@
 #   grab NAME       picture target/session/NAME.png
 #   click X Y       press the left button there   move X Y         only move the mouse
 #   close_window    close the Resguard window     menu             texts of the taskbar menu
+#   wheel X Y N     turn the wheel N steps down  write TEXT       small letters, digits, . - and | for Tab
 #   cpu PID         processor time used so far, in microseconds
 #   taskbar NAME    picture of the real taskbar, target/session/NAME.png
 # Needs: gnome-shell Xwayland ffmpeg python3
@@ -42,7 +43,28 @@ SH
 cat > "$tmp/bin/docker" <<'SH'
 #!/bin/bash
 echo "$*" >> "$HOME/docker.log"
-[[ "$1 $2" == "system df" ]] && exec /usr/bin/docker "$@"
+case "$1 $2" in "system df" | "ps "* | "logs "*) exec /usr/bin/docker "$@" ;; esac
+echo "refused in the test session" >&2; exit 1
+SH
+# Connections, disks and the firewall are the real ones too.
+cat > "$tmp/bin/nmcli" <<'SH'
+#!/bin/bash
+echo "$*" >> "$HOME/nmcli.log"
+[[ "$*" == "-t -f "*" connection show" ]] && exec /usr/bin/nmcli "$@"
+echo "refused in the test session" >&2; exit 1
+SH
+for tool in udisksctl ufw nft iptables mount umount; do
+  printf '#!/bin/bash\necho "%s $*" >> "$HOME/refused.log"\necho "refused in the test session" >&2; exit 1\n' "$tool" > "$tmp/bin/$tool"
+done
+# Only files in the temporary HOME may go to its own trash.
+cat > "$tmp/bin/gio" <<'SH'
+#!/bin/bash
+echo "$*" >> "$HOME/gio.log"
+if [[ "$1" == trash ]]; then
+  for a in "${@:2}"; do case "$a" in --list | --restore | --) ;; "$HOME"/* | trash:///*) [[ "$a" != *..* ]] || exit 1 ;;
+    *) echo "refused in the test session" >&2; exit 1 ;; esac; done
+  exec /usr/bin/gio "$@"
+fi
 echo "refused in the test session" >&2; exit 1
 SH
 cat > "$tmp/bin/find" <<'SH'

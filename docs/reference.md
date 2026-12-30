@@ -57,6 +57,16 @@ critical level from the Warnings page.
 - **Network > Test the connection** asks your router and `connectivity-check.ubuntu.com` for an answer and looks up
   its name. It only runs when you press the button.
 
+## Disks and network
+
+Both are parts of the Performance page.
+
+- **Disks:** "Mount" and "Unmount" for disks and sticks. Only what is mounted under `/media`, `/mnt` or `/run/media` can be
+  unmounted, because Ubuntu needs the rest.
+- **Connection test:** router, internet and name server; one port of another computer; and the way there, computer by computer.
+- **Connections:** turn cable, Wi-Fi and VPN on and off. Bridges of Docker and the like are not listed.
+- **Firewall:** turn the firewall of Ubuntu (`ufw`) on and off and see its rules. Needs the administrator password.
+
 ## Processes
 
 "Suggested to end" lists processes with a reason: much memory, busy for a long time, or left behind by a
@@ -74,7 +84,8 @@ passwords.
 
 ## Services
 
-Start, stop or restart background services, or choose whether they start with Ubuntu. Services of the computer need an
+Start, stop or restart background services, or choose whether they start with Ubuntu. Before anything changes, Resguard shows
+what it means and which command runs. Services of the computer need an
 administrator password, your own do not. Services that the desktop or the login needs cannot be stopped here
 (`services.protected`).
 
@@ -83,9 +94,13 @@ administrator password, your own do not. Services that the desktop or the login 
 Ubuntu only lets members of the group `adm` read the log of the whole computer. For everybody else, "Read with password"
 reads it once. "Repeated only" counts messages that come again and again. "Save" writes what is shown to a file.
 
-## Automatic actions
+## Actions
 
-Each action has a value to watch, a level, how long it must stay above it, and what to do then: end the process, end it
+**Done** lists everything that was changed through Resguard, with the command and the result. "Undo" is there where a way
+back exists: a stopped service or container, a connection, a mounted disk, the firewall, a paused process, files in the trash.
+It asks first, like every other change. What is removed for good has a red button and no undo.
+
+**Automatic** is off at first. Each action has a value to watch, a level, how long it must stay above it, and what to do then: end the process, end it
 and force it if needed, pause it, or only tell you. All of them are off at first.
 
 - Before anything happens, a window counts down (10 seconds). "Keep it running" leaves that process alone for
@@ -93,7 +108,7 @@ and force it if needed, pause it, or only tell you. All of them are off at first
 - The process that uses the most is chosen, or only programs you name.
 - Never chosen: processes of other users, of the desktop, Resguard itself, and names under "Never touch these programs".
 - Levels for one process are a share of the whole computer: 50% of the processor is half of all cores.
-- Everything that was done is listed under Warnings > History.
+- Everything that was done is listed under Done, and together with the warnings under Warnings > History.
 
 ## Disk cleanup
 
@@ -126,6 +141,17 @@ workspace is kept.
 **Largest files** shows what takes the most space and changes nothing. "Whole disk" measures all disks and asks for the
 administrator password, to see folders like `/var/lib/docker` too; without it, their size is missing. Well-known folders have a
 note that says what they are and whether Clean up can help.
+
+**Duplicate files** finds files over 1 MB with the same content in your home folder. Every byte is compared. Hidden folders,
+developer folders, snaps and other disks are left out, and two names of one file do not count. One file of each group always
+stays. The others go to the trash after they were compared once more.
+
+## Docker
+
+Containers with their state, memory, processor use and log; images and volumes with their size and who uses them. Containers
+can be started, stopped, restarted, paused, and removed when they do not run; images can be removed when no container uses
+them. Volumes are only shown, because they hold data. The page only exists where the `docker` command is installed, and
+Docker is only asked while the page is open.
 
 ## Limits
 

@@ -2,14 +2,16 @@
 
 use super::charts::{self, GAP, Points, Unit};
 use super::{App, duration, model, post, short_duration, update_model};
+use crate::act::Act;
 use crate::config::Kind;
+use crate::connections::{self, Connection, Hop, Port};
 use crate::hardware::{self as hw, Computer, Cpu, Details, DiskSpeed, Drive, Interface, Memory, Socket, Volume};
 use crate::history::{self, History, Row, state_dir};
 use crate::i18n::{tr, trf};
 use crate::processes::{self, Growth, ProcessSampler};
 use crate::sample::{self, size, small_size};
 use crate::vitals::{self, CACHED, CPU, MEMORY, READ, RECEIVE, SEND, SWAP, SYSTEM, USER, Values, Vitals, WAIT, WRITE};
-use crate::{Api, Cells, ChartView, Dashboard, Fact, Group, Live, Table, VolumeView};
+use crate::{Api, Cells, ChartView, ConnectionView, Dashboard, Fact, Group, Live, Table, VolumeView};
 use slint::ComponentHandle;
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
@@ -32,6 +34,9 @@ struct Slow {
     routes: Vec<(String, String)>,
     dns: Vec<String>,
     ports: Vec<(Socket, String)>,
+    not_mounted: Vec<(String, String, String, f64)>,
+    connections: Vec<Connection>,
+    firewall: Option<bool>,
 }
 
 pub struct Performance {
@@ -114,6 +119,12 @@ impl Performance {
     /// 30 days are some megabytes. They are read again when the page opens.
     pub fn forget_rows(&mut self) {
         self.rows = vec![];
+        self.slow = Slow::default();
+    }
+
+    /// Something was changed: the answers of other programs are old.
+    pub fn look_again(&mut self) {
+        self.slow_at = None;
     }
 }
 
@@ -178,12 +189,15 @@ impl App {
             if part == 2 {
                 s.drives = hw::drives();
                 s.volumes = hw::volumes();
+                s.not_mounted = hw::not_mounted();
                 s.arrays = hw::arrays();
                 s.deleted = hw::deleted_but_open().into_iter().take(10).map(|(pid, f, n)| (format!("{} ({pid})", name(pid)), f, n)).collect();
                 let now = history::now();
                 s.days_until_full = history::days_until_full(&History::new(state_dir().join("history")).load(now - 30 * 86400, now));
             } else {
                 s.interfaces = hw::interfaces();
+                s.connections = connections::list();
+                s.firewall = connections::firewall();
                 s.routes = hw::routes();
                 s.dns = hw::dns();
                 let owners = hw::socket_owners();
@@ -273,6 +287,13 @@ impl App {
             }
             _ => {
                 groups.extend(self.network_facts());
+                let kind = |c: &Connection| match c.kind.as_str() { "ethernet" => tr("Cable"), "wireless" => tr("Wi-Fi"), "vpn" | "wireguard" => "VPN".into(), k => k.to_string() };
+                let views = p.slow.connections.iter().take(30).map(|c| ConnectionView {
+                    id: c.id.as_str().into(), name: c.name.as_str().into(), active: c.active,
+                    detail: if c.active { format!("{}, {}, {}", kind(c), c.device, tr("on")) } else { kind(c) }.into(),
+                }).collect();
+                update_model(&live.get_connections(), views, |m| live.set_connections(m));
+                live.set_firewall(p.slow.firewall.map_or(0, |on| 1 + on as i32));
                 let rows = p.slow.ports.iter().map(|(s, who)| cells(s.local.as_str(), who.as_str(), if s.tcp { "TCP" } else { "UDP" }, "")).collect();
                 tables.push(table("Open ports", "Programs that wait for connections. A name is only known for your own programs. 127.0.0.1 can only be reached from this computer.",
                     ["Address", "Program", "Type", ""], rows));
@@ -368,8 +389,17 @@ impl App {
                 percent: v.percent as f32,
                 level,
                 note: note.join(" ").into(),
+                action: hw::can_unmount(&v.path) as i32,
+                device: format!("/dev/{}", v.source).into(),
             }
-        }).collect()
+        }).chain(s.not_mounted.iter().map(|(device, name, kind, bytes)| VolumeView {
+            name: name.as_str().into(),
+            detail: format!("{}, {kind}, {}", device.trim_start_matches("/dev/"), tr("not mounted")).into(),
+            value: size(*bytes).into(),
+            action: 2,
+            device: device.as_str().into(),
+            ..VolumeView::default()
+        })).collect()
     }
 
     fn disk_facts(&self) -> Vec<Group> {
@@ -470,6 +500,84 @@ impl App {
         });
     }
 
+    fn trace(&mut self, host: &str) {
+        let (Some(w), host) = (&self.window, host.trim().to_string()) else { return };
+        if !connections::is_host(&host) {
+            return self.say(&tr("Type a name or an address first."), true);
+        }
+        let live = w.global::<Live>();
+        live.set_way_busy(true);
+        live.set_port_result(tr("Asking every computer on the way. This takes some seconds.").into());
+        live.set_port_level(0);
+        std::thread::spawn(move || {
+            let r = connections::trace(&host);
+            post(move |a| {
+                let Some(w) = &a.window else { return };
+                let live = w.global::<Live>();
+                live.set_way_busy(false);
+                let row = |h: &Hop| cells(format!("{}   {}", h.number, if h.host.is_empty() { tr("Does not answer") } else { h.host.clone() }), "",
+                    if h.host.is_empty() { String::new() } else { format!("{:.0}%", h.lost) }, if h.host.is_empty() { String::new() } else { format!("{:.1} ms", h.ms) });
+                match r {
+                    Ok(hops) => {
+                        let last = hops.iter().rposition(|h| !h.host.is_empty()).map_or(0, |i| i + 1);
+                        // Behind the last answer there are only more questions.
+                        let rows = hops.iter().take(last.max(1) + 1).map(row).collect();
+                        let mut t = table("", "A computer that does not answer in between is normal.", ["Computer", "", "Lost", "Time"], rows);
+                        t.heading = trf("The way to {}", &[&host]).into();
+                        live.set_way(model(vec![t]));
+                        live.set_port_result("".into());
+                    }
+                    Err(e) => {
+                        live.set_port_result(super::first_line(&e).into());
+                        live.set_port_level(2);
+                    }
+                }
+            });
+        });
+    }
+
+    fn try_port(&mut self, host: &str, port: &str) {
+        let (Some(w), host) = (&self.window, host.trim().to_string()) else { return };
+        let Some(port) = port.trim().parse::<u16>().ok().filter(|p| *p > 0 && connections::is_host(&host)) else {
+            return self.say(&tr("Type a name or an address, and a port from 1 to 65535."), true);
+        };
+        let live = w.global::<Live>();
+        live.set_way_busy(true);
+        live.set_port_result(tr("Testing…").into());
+        live.set_port_level(0);
+        std::thread::spawn(move || {
+            let r = connections::try_port(&host, port);
+            post(move |a| {
+                let Some(w) = &a.window else { return };
+                let place = format!("{host}:{port}");
+                let (text, level) = match r {
+                    Port::Open(ms) => (trf("{} is open. It answered after {} ms.", &[&place, &format!("{ms:.0}")]), 0),
+                    Port::Refused => (trf("{} is closed. The computer answers, but no program waits there.", &[&place]), 1),
+                    Port::NoAnswer => (trf("{} does not answer. The computer is off, or a firewall is in between.", &[&place]), 2),
+                    Port::UnknownName => (trf("Nobody knows the name {}.", &[&host]), 2),
+                };
+                let live = w.global::<Live>();
+                live.set_way_busy(false);
+                live.set_port_result(text.into());
+                live.set_port_level(level);
+            });
+        });
+    }
+
+    fn firewall_rules(&mut self) {
+        std::thread::spawn(|| {
+            let r = crate::system::ask_admin("ufw status verbose");
+            post(move |a| match r {
+                Ok(t) => {
+                    if let Some(w) = &a.window {
+                        w.global::<Live>().set_firewall_rules(t.trim().into());
+                    }
+                }
+                Err(e) => a.say(super::first_line(&e), true),
+            });
+        });
+    }
+
     // ---- overview ----
 
     pub(super) fn show_computer(&self, w: &Dashboard) {
@@ -510,6 +618,26 @@ pub fn connect(w: &Dashboard) {
         });
     });
     api.on_test_connection(|| post(App::test_connection));
+    api.on_trace(|host| post(move |a| a.trace(&host)));
+    api.on_try_port(|host, port| post(move |a| a.try_port(&host, &port)));
+    api.on_firewall_rules(|| post(App::firewall_rules));
+    api.on_firewall(|on| post(move |a| a.propose(Act::Firewall { on })));
+    api.on_connection(|id, on| post(move |a| {
+        if let Some(c) = a.performance.slow.connections.iter().find(|c| c.id == *id) {
+            let (id, name) = (c.id.clone(), c.name.clone());
+            a.propose(if on { Act::Connect { id, name } } else { Act::Disconnect { id, name } });
+        }
+    }));
+    api.on_mount(|device, on| post(move |a| {
+        let (s, device) = (&a.performance.slow, device.to_string());
+        let mounted = s.volumes.iter().find(|v| format!("/dev/{}", v.source) == device && hw::can_unmount(&v.path));
+        let act = match (on, mounted, s.not_mounted.iter().find(|p| p.0 == device)) {
+            (true, _, Some(p)) => Act::Mount { name: p.1.clone(), device },
+            (false, Some(v), _) => Act::Unmount { name: v.path.clone(), device },
+            _ => return,
+        };
+        a.propose(act);
+    }));
     api.on_export_history(|json| {
         post(move |a| {
             let ending = if json { "json" } else { "csv" };

@@ -13,6 +13,8 @@ export DISPLAY=":$number" RESGUARD_SOCKET="$XDG_RUNTIME_DIR/resguard.sock"
 
 grab() { ffmpeg -loglevel error -f x11grab -video_size 1040x740 -i "$DISPLAY" -frames:v 1 -y "$out/$1.png"; }
 click() { python3 "$tools/x11.py" click "$1" "$2"; }
+wheel() { python3 "$tools/x11.py" wheel "$@"; }
+write() { python3 "$tools/x11.py" type "$1"; }
 move() { python3 "$tools/x11.py" move "$1" "$2"; }
 close_window() { python3 "$tools/x11.py" close; }
 menu() { python3 "$tools/menu.py"; }

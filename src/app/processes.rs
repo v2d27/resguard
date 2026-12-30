@@ -3,6 +3,8 @@
 use super::charts::{self, Points, Unit};
 use super::performance::{cells, fact, table};
 use super::{App, duration, model, post, update_model};
+use crate::act::Act;
+use crate::events::What;
 use crate::hardware;
 use crate::history::now;
 use crate::i18n::{tr, trf};
@@ -154,7 +156,16 @@ impl App {
             _ => return,
         };
         match result {
-            Ok(()) => self.say(&done, false),
+            Ok(()) => {
+                self.say(&done, false);
+                let (pid, start) = (p.id.pid, p.id.start);
+                let undo = match what {
+                    "pause" => Some(Act::Continue { pid, start, name }),
+                    "continue" => Some(Act::Pause { pid, start, name }),
+                    _ => None,
+                };
+                self.record(What::Action, done, String::new(), undo);
+            }
             Err(e) => self.say(&format!("{name}: {e}"), true),
         }
         self.read_processes();

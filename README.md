@@ -40,11 +40,12 @@ curl -fsSL https://github.com/v2d27/resguard/releases/latest/download/install.sh
 
 | Page | For |
 |---|---|
-| **Performance** | Charts of processor, memory, disks and network, now or up to 30 days back |
+| **Performance** | Charts of processor, memory, disks and network, now or up to 30 days back; mount disks, test and switch connections |
 | **Processes**, **Services**, **Logs** | See what runs, end or restart it, find out what went wrong |
 | **Limits** | Keep apps within bounds |
-| **Automatic actions** | End or pause a process by itself when usage stays too high, after a countdown you can stop |
-| **Disk cleanup** | Clean the whole computer: caches, Docker, old logs, snap versions, `node_modules`, `.terraform`, Python environments; find the largest files |
+| **Actions** | Everything you changed, with undo. End or pause a process by itself when usage stays too high, after a countdown you can stop |
+| **Disk cleanup** | Clean the whole computer: caches, Docker, old logs, snap versions, `node_modules`, `.terraform`, Python environments; find the largest and duplicate files |
+| **Docker** | Containers with their logs, images and volumes |
 | **Settings** | Values in the taskbar, theme, language, updates, and the settings of Ubuntu itself |
 
 Limits and automatic actions are off until you switch them on. Nothing is removed until you confirm.

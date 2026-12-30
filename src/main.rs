@@ -1,10 +1,14 @@
 //! Resguard: resource usage in the Ubuntu taskbar, warnings, and limits for apps.
 
+mod act;
 mod alerts;
 mod app;
 mod auto;
 mod cleaning;
 mod config;
+mod connections;
+mod docker;
+mod duplicates;
 mod events;
 mod finder;
 mod hardware;

@@ -59,7 +59,7 @@ fn parse(text: &str, user: bool) -> Vec<Service> {
     text.split("\n\n").filter_map(block).collect()
 }
 
-fn scope(user: bool) -> &'static str {
+pub fn scope(user: bool) -> &'static str {
     if user { "--user" } else { "--system" }
 }
 

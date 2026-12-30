@@ -3,7 +3,7 @@
 use super::performance::fact;
 use super::sorting::Column;
 use super::{App, duration, first_line, post, short_duration, update_model};
-use crate::events::What;
+use crate::act::Act;
 use crate::history::{clock, date, now};
 use crate::i18n::{tr, trf};
 use crate::sample::size;
@@ -21,7 +21,6 @@ pub struct Services {
     filter: (i32, i32, String),
     open: Option<(String, bool)>,
     part: i32,
-    busy: bool,
 }
 
 impl App {
@@ -127,7 +126,6 @@ impl App {
             fact("Started again by itself", trf("{} times", &[&s.restarts.to_string()])),
         ];
         live.set_service(self.service_view(s));
-        live.set_service_busy(self.services.busy);
         update_model(&live.get_service_facts(), facts, |m| live.set_service_facts(m));
         live.set_service_part(self.services.part);
     }
@@ -164,37 +162,16 @@ impl App {
     }
 
     fn service_do(&mut self, verb: &str) {
-        let Some(s) = self.opened_service().cloned() else { return };
-        if self.services.busy || services::is_protected(&s.name, &self.config.services.protected) {
-            return;
-        }
-        self.services.busy = true;
+        let Some(s) = self.opened_service().filter(|s| !services::is_protected(&s.name, &self.config.services.protected)) else { return };
+        let act = Act::Service { verb: verb.into(), name: s.name.clone(), user: s.user };
+        self.propose(act);
+    }
+
+    pub(super) fn service_changed(&mut self) {
+        self.services.at = None;
+        self.load_services(0);
+        self.load_service_text();
         self.show_service();
-        let verb = verb.to_string();
-        // Own thread: the password question may stay open for a long time.
-        std::thread::spawn(move || {
-            let r = services::act(&s.name, s.user, &verb);
-            post(move |a| {
-                a.services.busy = false;
-                match r {
-                    Ok(()) => {
-                        a.events.add(What::Action, format!("{}: {verb}", s.name));
-                        a.say(&trf("{}: done.", &[&s.name]), false);
-                    }
-                    Err(e) if e.contains("authentication") || e.contains("denied") || e.contains("authorized") => {
-                        a.say(&tr("Not changed: administrator permission was not given."), true);
-                    }
-                    Err(e) => {
-                        a.events.add(What::Failed, format!("{}: {verb}: {}", s.name, first_line(&e)));
-                        a.say(first_line(&e), true);
-                    }
-                }
-                a.services.at = None;
-                a.load_services(0);
-                a.load_service_text();
-                a.show_service();
-            });
-        });
     }
 }
 

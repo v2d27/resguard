@@ -243,16 +243,21 @@ impl App {
     pub(super) fn show_events(&self) {
         let Some(w) = &self.window else { return };
         let live = w.global::<Live>();
-        let view = |e: &Entry| {
+        let view = |(n, e): (usize, &Entry)| {
             let (level, kind) = match e.what {
                 events::What::Warning => (1, tr("Warning")),
                 events::What::Critical => (2, tr("Critical")),
                 events::What::Action => (0, tr("Action")),
                 events::What::Failed => (2, tr("Failed")),
             };
-            EventView { time: date_and_clock(e.time).into(), level, kind: kind.into(), text: e.text.as_str().into() }
+            EventView {
+                time: date_and_clock(e.time).into(), level, kind: kind.into(), text: e.text.as_str().into(),
+                command: e.command.as_str().into(), number: n as i32, can_undo: e.undo.is_some(),
+            }
         };
-        update_model(&live.get_events(), self.events.list.iter().rev().take(100).map(view).collect(), |m| live.set_events(m));
+        update_model(&live.get_events(), self.events.numbered().take(100).map(view).collect(), |m| live.set_events(m));
+        let done = self.events.numbered().filter(|(_, e)| matches!(e.what, events::What::Action | events::What::Failed));
+        update_model(&live.get_done(), done.take(100).map(view).collect(), |m| live.set_done(m));
     }
 
     fn change_rule(&mut self, i: i32, f: impl FnOnce(&mut ActionRule)) {

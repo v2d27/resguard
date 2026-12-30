@@ -1,6 +1,7 @@
+import { LineEdit } from "std-widgets.slint";
 import { Theme, Body, Hint, Strong, Line, Section, Action, Choice, Tabs } from "theme.slint";
 import { Api, Live } from "api.slint";
-import { Page, Facts, TableView } from "widgets.slint";
+import { Page, Facts, TableView, Paper } from "widgets.slint";
 import { Chart } from "chart.slint";
 
 export component PerformancePage inherits Page {
@@ -45,19 +46,15 @@ export component PerformancePage inherits Page {
                 spacing: 14px;
                 Body { text: v.name; font-weight: 600; }
                 Hint { text: v.detail; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; wrap: no-wrap; }
-                Body { text: v.value; color: v.level > 0 ? Theme.level(v.level) : Theme.text; }
+                Body { text: v.value; color: v.level > 0 ? Theme.level(v.level) : Theme.text; vertical-alignment: center; }
+                if v.action > 0: Action { text: v.action == 1 ? @tr("Unmount…") : @tr("Mount…"); quiet: true; clicked => { Api.mount(v.device, v.action == 2); } }
             }
-            Rectangle {
+            if v.action != 2: Rectangle {
                 height: 8px; background: Theme.trend-fill;
                 Rectangle { x: 0; width: parent.width * clamp(v.percent, 0, 100) / 100; background: v.level > 0 ? Theme.level(v.level) : Theme.series(0); }
             }
             if v.note != "": Hint { text: v.note; color: v.level > 0 ? Theme.level(v.level) : Theme.soft; }
         }
-    }
-    for g in Live.groups: Section {
-        heading: g.heading;
-        if g.help != "": Hint { text: g.help; }
-        Facts { facts: g.facts; }
     }
     if Live.part == 3: Section {
         heading: @tr("Connection test");
@@ -67,6 +64,50 @@ export component PerformancePage inherits Page {
             Action { text: Live.testing ? @tr("Testing…") : @tr("Test the connection"); enabled: !Live.testing; clicked => { Api.test-connection(); } }
         }
         if Live.test-result.length > 0: Facts { facts: Live.test-result; }
+        HorizontalLayout {
+            spacing: 12px;
+            host := LineEdit { horizontal-stretch: 1; height: 32px; placeholder-text: @tr("Name or address, for example example.org"); accepted => { Api.trace(self.text); } }
+            port := LineEdit { width: 90px; height: 32px; placeholder-text: @tr("Port"); accepted => { Api.try-port(host.text, self.text); } }
+            Action { text: @tr("Test the port"); enabled: !Live.way-busy; clicked => { Api.try-port(host.text, port.text); } }
+            Action { text: @tr("Show the way"); enabled: !Live.way-busy; clicked => { Api.trace(host.text); } }
+        }
+        if Live.port-result != "": Body { text: Live.port-result; color: Live.port-level > 0 ? Theme.level(Live.port-level) : Theme.text; wrap: word-wrap; }
+        for t in Live.way: TableView { t: t; }
+    }
+    if Live.part == 3 && Live.connections.length > 0: Section {
+        heading: @tr("Turn connections on and off");
+        for c[i] in Live.connections: VerticalLayout {
+            spacing: 6px;
+            if i > 0: Line { }
+            HorizontalLayout {
+                spacing: 14px;
+                VerticalLayout {
+                    horizontal-stretch: 1; alignment: center; spacing: 1px;
+                    Body { text: c.name; font-weight: 500; overflow: elide; min-width: 0px; }
+                    Hint { text: c.detail; }
+                }
+                VerticalLayout { alignment: center; Action { text: c.active ? @tr("Turn off…") : @tr("Turn on…"); quiet: true; clicked => { Api.connection(c.id, !c.active); } } }
+            }
+        }
+    }
+    if Live.part == 3 && Live.firewall > 0: Section {
+        heading: @tr("Firewall");
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1; alignment: center; spacing: 1px;
+                Body { text: Live.firewall == 2 ? @tr("On") : @tr("Off"); font-weight: 500; }
+                Hint { text: @tr("The firewall of Ubuntu (ufw) decides which connections from outside are let in."); }
+            }
+            VerticalLayout { alignment: center; Action { text: @tr("Show the rules"); quiet: true; clicked => { Api.firewall-rules(); } } }
+            VerticalLayout { alignment: center; Action { text: Live.firewall == 2 ? @tr("Turn off…") : @tr("Turn on…"); quiet: true; clicked => { Api.firewall(Live.firewall != 2); } } }
+        }
+        if Live.firewall-rules != "": Paper { height: 180px; text: Live.firewall-rules; }
+    }
+    for g in Live.groups: Section {
+        heading: g.heading;
+        if g.help != "": Hint { text: g.help; }
+        Facts { facts: g.facts; }
     }
     for t in Live.tables: TableView { t: t; }
 }

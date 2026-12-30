@@ -41,7 +41,7 @@ impl Disk {
     }
 }
 
-fn short(p: &Path) -> String {
+pub(super) fn short(p: &Path) -> String {
     match p.strip_prefix(crate::config::home()) {
         Ok(r) if r.as_os_str().is_empty() => "~".into(),
         Ok(r) => format!("~/{}", r.display()),
@@ -50,7 +50,7 @@ fn short(p: &Path) -> String {
 }
 
 /// Sends the current folder to the window, but not more often than somebody can read.
-fn reporter(show: fn(&Live<'_>, String)) -> impl FnMut(&Path) {
+pub(super) fn reporter(show: fn(&Live<'_>, String)) -> impl FnMut(&Path) {
     let mut last = Instant::now() - Duration::from_secs(1);
     move |p| {
         if last.elapsed() > Duration::from_millis(200) {

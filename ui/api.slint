@@ -40,7 +40,8 @@ export struct ChartView {
     warn: float, critical: float,
     from: string, to: string,
 }
-export struct VolumeView { name: string, detail: string, value: string, percent: float, level: int, note: string }
+// action: 0 nothing, 1 can be unmounted, 2 can be mounted
+export struct VolumeView { name: string, detail: string, value: string, percent: float, level: int, note: string, action: int, device: string }
 export struct Cells { a: string, b: string, c: string, d: string }
 export struct Table { heading: string, help: string, head: Cells, rows: [Cells] }
 export struct ServiceView {
@@ -51,13 +52,18 @@ export struct LogView { time: string, level: int, level-text: string, source: st
 export struct RuleRow {
     enabled: bool, title: string, when: int, percent: float, for-secs: int, what: int, programs: string, now: string,
 }
-export struct EventView { time: string, level: int, kind: string, text: string }
+export struct EventView { time: string, level: int, kind: string, text: string, command: string, number: int, can-undo: bool }
 // One line of the list of folders: a kind, or a folder of the kind above it.
 export struct FolderRow {
     header: bool, kind: int, item: int, name: string, detail: string, size: string,
     // 0 not chosen, 1 a part, 2 chosen
     chosen: int, locked: bool, open: bool,
 }
+// file -1: the heading of a group of equal files
+export struct DuplicateRow { group: int, file: int, name: string, detail: string, size: string, chosen: bool }
+export struct ContainerView { id: string, name: string, image: string, state: string, level: int, running: bool, paused: bool, memory: string, cpu: string }
+export struct ImageView { id: string, name: string, detail: string, size: string, age: string, free: bool }
+export struct ConnectionView { id: string, name: string, detail: string, active: bool }
 export struct UsageRow { name: string, path: string, size: string, share: float, folder: bool, note: string }
 
 export global Api {
@@ -138,6 +144,34 @@ export global Api {
     callback folders-age(int);
     callback folders-remove();
 
+    // The question before a change, see ask.slint
+    callback ask-yes();
+    callback ask-close();
+    callback ask-undo();
+    callback event-undo(int);
+
+    callback duplicates-find();
+    callback duplicates-stop();
+    // group, file
+    callback duplicates-choose(int, int, bool);
+    callback duplicates-copies(bool);
+    callback duplicates-remove();
+
+    callback docker-part(int);
+    callback docker-again();
+    callback container-open(string);
+    // verb, id
+    callback container-do(string, string);
+    callback image-remove(string);
+
+    // device, on
+    callback mount(string, bool);
+    callback connection(string, bool);
+    callback firewall(bool);
+    callback firewall-rules();
+    callback trace(string);
+    callback try-port(string, string);
+
     callback usage-measure(int);
     callback usage-stop();
     callback usage-enter(string);
@@ -194,7 +228,6 @@ export global Live {
     in property <[Fact]> service-facts;
     in property <int> service-part;
     in property <string> service-text;
-    in property <bool> service-busy;
 
     in property <[LogView]> logs;
     in property <string> logs-count;
@@ -208,6 +241,43 @@ export global Live {
     in property <int> countdown;
     in property <int> rest;
     in property <[EventView]> events;
+    // Only what was done or did not work
+    in property <[EventView]> done;
+
+    // 0 closed, 1 question, 2 working, 3 done, 4 failed
+    in property <int> ask-state;
+    in property <string> ask-title;
+    in property <string> ask-text;
+    in property <string> ask-command;
+    in property <bool> ask-can-undo;
+    // Something is gone for good afterwards
+    in property <bool> ask-loses;
+
+    in property <[DuplicateRow]> duplicates;
+    // 0 nothing yet, 1 searching, 2 done
+    in property <int> duplicates-state;
+    in property <string> duplicates-now;
+    in property <string> duplicates-total;
+    in property <string> duplicates-chosen;
+
+    in property <bool> docker-loading;
+    in property <string> docker-problem;
+    in property <[ContainerView]> containers;
+    in property <[ImageView]> images;
+    in property <bool> container-open;
+    in property <ContainerView> container;
+    in property <[Fact]> container-facts;
+    in property <string> container-log;
+
+    in property <[ConnectionView]> connections;
+    // 0 not installed, 1 off, 2 on
+    in property <int> firewall;
+    in property <string> firewall-rules;
+    // Empty while nothing was asked for
+    in property <[Table]> way;
+    in property <bool> way-busy;
+    in property <string> port-result;
+    in property <int> port-level;
 
     in property <[FolderRow]> folders;
     // 0 nothing yet, 1 searching, 2 done, 3 removing

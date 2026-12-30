@@ -176,3 +176,46 @@ export component UsagePage inherits VerticalLayout {
         for u in Live.usage-files: SizeRow { name: u.name; note: u.note; size: u.size; share: u.share; show => { Api.usage-show(u.path); } }
     }
 }
+
+export component DuplicatesPage inherits VerticalLayout {
+    spacing: 14px;
+    HorizontalLayout {
+        spacing: 12px;
+        if Live.duplicates-state != 1: Action { text: Live.duplicates-state == 0 ? @tr("Look for equal files") : @tr("Look again"); primary: Live.duplicates-state == 0; clicked => { Api.duplicates-find(); } }
+        if Live.duplicates-state == 1: Action { text: @tr("Stop"); clicked => { Api.duplicates-stop(); } }
+        if Live.duplicates-state == 2 && Live.duplicates.length > 0: Action { text: @tr("Choose all but the oldest"); clicked => { Api.duplicates-copies(true); } }
+        if Live.duplicates-chosen != "": Action { text: @tr("Choose none"); clicked => { Api.duplicates-copies(false); } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if Live.duplicates-state == 0: Hint { text: @tr("Compares your files over 1 MB byte by byte. Hidden folders and developer folders are left out. Nothing is changed."); font-size: 14px; }
+    if Live.duplicates-state != 0: Hint { text: Live.duplicates-state == 1 ? Live.duplicates-now : Live.duplicates-total; overflow: elide; wrap: no-wrap; }
+    ListView {
+        vertical-stretch: 1;
+        for d in Live.duplicates: Rectangle {
+            height: d.file < 0 ? 51px : 35px;
+            background: press.has-hover ? Theme.hover : transparent;
+            if d.file < 0: Line { y: 0; }
+            press := Press { enabled: d.file >= 0; clicked => { Api.duplicates-choose(d.group, d.file, !d.chosen); } }
+            if d.file < 0: HorizontalLayout {
+                padding-right: 14px; spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1; alignment: center; spacing: 1px;
+                    Body { text: d.name; font-weight: 600; overflow: elide; min-width: 0px; }
+                    Hint { text: d.detail; overflow: elide; wrap: no-wrap; }
+                }
+                Body { text: d.size; width: 90px; horizontal-alignment: right; font-weight: 600; }
+            }
+            if d.file >= 0: HorizontalLayout {
+                padding-left: 4px; padding-right: 14px; spacing: 12px;
+                VerticalLayout { alignment: center; Check { state: d.chosen ? 2 : 0; label: d.name; toggled(v) => { Api.duplicates-choose(d.group, d.file, v); } } }
+                Body { text: d.name; horizontal-stretch: 1; overflow: elide; min-width: 0px; }
+                Hint { text: d.detail; width: 150px; wrap: no-wrap; vertical-alignment: center; }
+            }
+        }
+    }
+    if Live.duplicates-state == 2: HorizontalLayout {
+        spacing: 14px; padding-right: 14px;
+        Body { text: Live.duplicates-chosen; horizontal-stretch: 1; }
+        Action { text: @tr("Move to the trash…"); enabled: Live.duplicates-chosen != ""; clicked => { Api.duplicates-remove(); } }
+    }
+}

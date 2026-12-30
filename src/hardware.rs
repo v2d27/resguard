@@ -349,6 +349,29 @@ pub fn volumes() -> Vec<Volume> {
         .collect()
 }
 
+/// A part of a disk with files on it that is not mounted: device, name, kind, size.
+pub fn not_mounted() -> Vec<(String, String, String, f64)> {
+    run("lsblk", &["-J", "-l", "-b", "-o", "PATH,LABEL,SIZE,FSTYPE,MOUNTPOINTS,TYPE,PARTTYPENAME,MODEL"]).map(|t| parse_not_mounted(&t)).unwrap_or_default()
+}
+
+fn parse_not_mounted(text: &str) -> Vec<(String, String, String, f64)> {
+    const FILES: [&str; 12] = ["ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "vfat", "exfat", "ntfs", "hfsplus", "iso9660", "udf"];
+    let all: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+    all["blockdevices"].as_array().into_iter().flatten().filter_map(|d| {
+        let s = |k: &str| d[k].as_str().unwrap_or("").trim();
+        let mounted = d["mountpoints"].as_array().is_some_and(|m| m.iter().any(|p| p.is_string()));
+        // The start files of a system are nothing to look into.
+        let hidden = s("type") == "loop" || s("parttypename").contains("EFI") || s("parttypename").contains("recovery");
+        let name = if s("label").is_empty() { s("path").trim_start_matches("/dev/") } else { s("label") };
+        (!mounted && !hidden && FILES.contains(&s("fstype"))).then(|| (s("path").into(), name.into(), s("fstype").into(), d["size"].as_f64().unwrap_or(0.0)))
+    }).collect()
+}
+
+/// Only what somebody has plugged in or mounted by hand. The computer needs the other ones.
+pub fn can_unmount(path: &str) -> bool {
+    ["/media/", "/mnt/", "/run/media/"].iter().any(|p| path.starts_with(p)) || path == "/mnt"
+}
+
 /// RAID, LVM and ZFS, only what exists here: name, state, healthy.
 pub fn arrays() -> Vec<(String, String, bool)> {
     let mut v = parse_raid(&text("/proc/mdstat"));
@@ -588,6 +611,16 @@ mod tests {
         assert_eq!(d.len(), 1);
         assert_eq!((d[0].device.as_str(), d[0].model.as_str(), d[0].healthy, d[0].hours, d[0].spins), ("n", "Fast", Some(true), Some(12), false));
         assert!((d[0].temperature.unwrap() - 26.85).abs() < 0.01);
+    }
+
+    #[test]
+    fn finds_what_can_be_mounted() {
+        let t = r#"{"blockdevices":[{"path":"/dev/sda1","label":"BACKUP","size":100,"fstype":"ext4","mountpoints":[null],"type":"part"},
+            {"path":"/dev/sda2","label":null,"size":5,"fstype":"vfat","mountpoints":[null],"type":"part","parttypename":"EFI System"},
+            {"path":"/dev/sda3","size":5,"fstype":"swap","mountpoints":[null],"type":"part"},
+            {"path":"/dev/sda4","size":5,"fstype":"ext4","mountpoints":["/"],"type":"part"}]}"#;
+        assert_eq!(parse_not_mounted(t), [("/dev/sda1".into(), "BACKUP".into(), "ext4".into(), 100.0)]);
+        assert!(can_unmount("/media/me/USB") && !can_unmount("/") && !can_unmount("/home") && !can_unmount("/boot/efi"));
     }
 
     #[test]

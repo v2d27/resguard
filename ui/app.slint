@@ -9,7 +9,9 @@ import { ServicesPage } from "services.slint";
 import { LogsPage } from "logs.slint";
 import { ActionsPage, EventsList } from "actions.slint";
 import { AboutPage } from "about.slint";
-import { CleanPage, FoldersPage, UsagePage } from "disk.slint";
+import { CleanPage, FoldersPage, UsagePage, DuplicatesPage } from "disk.slint";
+import { DockerPage } from "docker.slint";
+import { Ask } from "ask.slint";
 
 export * from "api.slint";
 export { Tip } from "tip.slint";
@@ -51,9 +53,12 @@ export component Dashboard inherits Window {
     in-out property <int> tab: 0;
     // 0 general, 1 system
     in-out property <int> settings-tab: 0;
-    // 0 clean up, 1 developer folders, 2 largest files
+    in property <bool> has-docker;
+    // 0 clean up, 1 developer folders, 2 largest files, 3 duplicate files
     in-out property <int> disk-tab: 0;
     in-out property <int> warnings-tab: 0;
+    // 0 done, 1 automatic
+    in-out property <int> actions-tab: 0;
     in property <string> history-from;
     in property <bool> collapsed;
     // Name of the page under the mouse, while the sidebar shows only symbols.
@@ -153,9 +158,11 @@ export component Dashboard inherits Window {
                     { id: 9, text: @tr("Logs"), icon: @image-url("icons/logs.svg") },
                     { id: 1, text: @tr("Limits"), icon: @image-url("icons/limits.svg") },
                     { id: 2, text: @tr("Warnings"), icon: @image-url("icons/warnings.svg") },
-                    { id: 10, text: @tr("Automatic actions"), icon: @image-url("icons/actions.svg") },
+                    { id: 10, text: @tr("Actions"), icon: @image-url("icons/actions.svg") },
                     { id: 4, text: @tr("Disk cleanup"), icon: @image-url("icons/disk.svg") },
+                    { id: 12, text: "Docker", icon: @image-url("icons/docker.svg") },
                 ]: n := NavItem {
+                    visible: t.id != 12 || root.has-docker; height: self.visible ? 36px : 0px;
                     text: t.text; icon: t.icon; active: root.tab == t.id; collapsed: root.collapsed;
                     clicked => { root.tab = t.id; }
                     changed has-hover => { root.show-tip(self.has-hover, t.text, self.absolute-position.y); }
@@ -272,7 +279,8 @@ export component Dashboard inherits Window {
             if root.tab == 7: PerformancePage { }
             if root.tab == 8: ServicesPage { }
             if root.tab == 9: LogsPage { }
-            if root.tab == 10: ActionsPage { }
+            if root.tab == 10: ActionsPage { part <=> root.actions-tab; }
+            if root.tab == 12: DockerPage { }
             if root.tab == 6 && Live.process-open != 0: ProcessPage { copy(t) => { root.copy(t); } }
 
             if root.tab == 6 && Live.process-open == 0: Page {
@@ -438,10 +446,11 @@ export component Dashboard inherits Window {
                     Title { text: @tr("Disk cleanup"); }
                     Hint { text: @tr("Remove files that are safe to lose. Nothing is removed until you confirm."); font-size: 14px; }
                 }
-                Tabs { options: [@tr("Clean up"), @tr("Developer folders"), @tr("Largest files")]; current: root.disk-tab; chosen(i) => { root.disk-tab = i; } }
+                Tabs { options: [@tr("Clean up"), @tr("Developer folders"), @tr("Largest files"), @tr("Duplicate files")]; current: root.disk-tab; chosen(i) => { root.disk-tab = i; } }
                 if root.disk-tab == 0: CleanPage { rows: root.cleanup; see-folders => { root.disk-tab = 1; } }
                 if root.disk-tab == 1: FoldersPage { }
                 if root.disk-tab == 2: UsagePage { }
+                if root.disk-tab == 3: DuplicatesPage { }
             }
 
             if root.tab == 5: Page {
@@ -551,4 +560,6 @@ export component Dashboard inherits Window {
         border-radius: 4px; background: Theme.text;
         label := Text { text: root.tip-text; color: Theme.bg; font-size: 13px; }
     }
+
+    if Live.ask-state > 0: Ask { }
 }

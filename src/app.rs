@@ -1,9 +1,14 @@
 //! Connects measurements, taskbar item, windows and limits. Runs on the UI thread.
 
 mod about;
+mod acting;
 mod actions;
 mod charts;
 mod cleaning;
+#[path = "app/docker.rs"]
+mod docker_page;
+#[path = "app/duplicates.rs"]
+mod duplicates_page;
 #[path = "app/disk.rs"]
 mod disk_page;
 #[path = "app/logs.rs"]
@@ -18,7 +23,7 @@ mod services_page;
 
 use crate::alerts::State;
 use crate::config::{Config, Format, Gesture, Kind, Labels, Metric};
-use crate::events::Events;
+use crate::events::{Events, What};
 use crate::i18n::{self, tr, trf};
 use crate::icons::{self, Glyph};
 use crate::limits::{self, Applied, Machine};
@@ -95,6 +100,9 @@ pub struct App {
     services: services_page::Services,
     logs: logs_page::Logs,
     disk: disk_page::Disk,
+    duplicates: duplicates_page::Duplicates,
+    docker: docker_page::Docker,
+    acting: acting::Acting,
     auto: actions::Auto,
     events: Events,
 }
@@ -225,6 +233,9 @@ pub fn start(open: Option<i32>) -> Result<(), String> {
         services: services_page::Services::default(),
         logs: logs_page::Logs::default(),
         disk: disk_page::Disk::default(),
+        duplicates: Default::default(),
+        docker: Default::default(),
+        acting: Default::default(),
         auto: actions::Auto::default(),
         events: Events::load(crate::history::state_dir().join("events.jsonl")),
         config,
@@ -595,6 +606,7 @@ impl App {
             self.load_system();
             self.show_all();
         }
+        self.close_question();
         if let Some(w) = &self.window {
             // 3 was a page of its own before it became a part of the settings.
             w.set_settings_tab(match tab { 3 => 1, 11 => 2, _ => 0 });
@@ -619,6 +631,8 @@ impl App {
         self.process_filter.clear();
         self.opened = process_page::Opened::default();
         self.logs = logs_page::Logs::default();
+        self.docker = docker_page::Docker::default();
+        self.close_question();
         self.restart_tick();
     }
 
@@ -652,7 +666,11 @@ impl App {
                 self.load_services(5);
             }
             9 => self.open_logs(),
-            10 => self.step_actions(),
+            10 => {
+                self.show_events();
+                self.step_actions();
+            }
+            12 => self.load_docker(false),
             3 => {
                 self.load_system();
                 self.show_system();
@@ -661,6 +679,7 @@ impl App {
                 self.open_cleanup();
                 self.show_folders();
                 self.show_usage();
+                self.show_duplicates();
             }
             _ => {}
         }
@@ -675,6 +694,7 @@ impl App {
         match self.tab() {
             Some(6) => self.show_process(),
             Some(7) => self.show_performance(),
+            Some(12) => self.load_docker(false),
             _ => {}
         }
         let blank = self.config.general.history_points.saturating_sub(self.times.len());
@@ -846,6 +866,8 @@ impl App {
         match processes::end(id, force) {
             Ok(()) => {
                 self.ending.insert(id, Instant::now());
+                let done = if force { trf("Forced to end: {}", &[&name]) } else { trf("Asked to end: {}", &[&name]) };
+                self.record(What::Action, done, String::new(), None);
                 Timer::single_shot(Duration::from_millis(500), move || {
                     with(|a| a.check_ended(id, &name));
                 });
@@ -1055,7 +1077,9 @@ impl App {
                         }
                         a.system_new.clear();
                         a.load_system();
-                        a.say(&if undo { tr("Ubuntu settings restored.") } else { tr("Ubuntu settings changed.") }, false);
+                        let done = if undo { tr("Ubuntu settings restored.") } else { tr("Ubuntu settings changed.") };
+                        a.say(&done, false);
+                        a.record(What::Action, done, String::new(), None);
                     }
                     Err(e) => a.say(first_line(&e), true),
                 }
@@ -1073,7 +1097,11 @@ impl App {
             args.extend(app.units.iter().map(String::as_str));
             let result = units::run("systemctl", &args);
             post(move |a| match result {
-                Ok(_) => a.say(&trf("{} is closed.", &[&label]), false),
+                Ok(_) => {
+                    let done = trf("{} is closed.", &[&label]);
+                    a.say(&done, false);
+                    a.record(What::Action, done, String::new(), None);
+                }
                 Err(e) => a.say(&format!("{label}: {}", first_line(&e)), true),
             });
         });
@@ -1171,6 +1199,9 @@ fn connect(w: &Dashboard) {
     services_page::connect(w);
     logs_page::connect(w);
     disk_page::connect(w);
+    duplicates_page::connect(w);
+    docker_page::connect(w);
+    acting::connect(w);
     actions::connect(w);
     sorting::connect(w);
     let api = w.global::<Api>();
@@ -1470,9 +1501,23 @@ mod tests {
         live.set_service(service(false));
         live.set_service_open(true);
         press(&w, "Stop");
-        assert!(log.borrow().is_empty(), "stopping a service needs a second click");
-        press(&w, "Really: Stop?");
-        assert_eq!(log.take(), ["service stop"]);
+        assert_eq!(log.take(), ["service stop"], "the question comes from the app");
+        let l = log.clone();
+        api.on_ask_yes(move || l.borrow_mut().push("yes".into()));
+        let l = log.clone();
+        api.on_ask_close(move || l.borrow_mut().push("close".into()));
+        let l = log.clone();
+        api.on_ask_undo(move || l.borrow_mut().push("undo".into()));
+        live.set_ask_can_undo(true);
+        live.set_ask_state(1);
+        press(&w, "Cancel");
+        press(&w, "Do it");
+        assert_eq!(log.take(), ["close", "yes"]);
+        live.set_ask_state(3);
+        assert!(ElementHandle::find_by_accessible_label(&w, "Do it").next().is_none(), "only once");
+        press(&w, "Undo…");
+        assert_eq!(log.take(), ["undo"]);
+        live.set_ask_state(0);
         live.set_service(service(true));
         assert!(ElementHandle::find_by_accessible_label(&w, "Stop").next().is_none(), "protected services have no buttons");
 
@@ -1491,7 +1536,35 @@ mod tests {
         press(&w, "Remove chosen folders");
         assert!(log.borrow().is_empty(), "nothing chosen, nothing removed");
 
-        press(&w, "Automatic actions");
+        press(&w, "Duplicate files");
+        let l = log.clone();
+        api.on_duplicates_choose(move |g, f, on| l.borrow_mut().push(format!("copy {g} {f} {on}")));
+        let l = log.clone();
+        api.on_duplicates_remove(move || l.borrow_mut().push("trash".into()));
+        press(&w, "~/Videos/holiday.mp4");
+        press(&w, "Move to the trash…");
+        assert_eq!(log.take(), ["copy 0 0 true", "trash"]);
+
+        press(&w, "Docker");
+        assert_eq!(w.get_tab(), 12);
+        let l = log.clone();
+        api.on_container_open(move |id| l.borrow_mut().push(format!("open {id}")));
+        let l = log.clone();
+        api.on_container_do(move |verb, id| l.borrow_mut().push(format!("{verb} {id}")));
+        press(&w, "Details of shop-web");
+        assert_eq!(log.take(), ["open shop-web"]);
+        live.set_container(crate::ContainerView { id: "7".into(), running: true, ..Default::default() });
+        live.set_container_open(true);
+        assert!(ElementHandle::find_by_accessible_label(&w, "Remove…").next().is_none(), "a running container is not removed");
+        press(&w, "Restart");
+        assert_eq!(log.take(), ["restart 7"]);
+
+        press(&w, "Actions");
+        let l = log.clone();
+        api.on_event_undo(move |n| l.borrow_mut().push(format!("back {n}")));
+        press(&w, "Undo…");
+        assert_eq!(log.take(), ["back 0"]);
+        press(&w, "Automatic");
         press(&w, "One process uses over 50% of the memory for 60 seconds");
         assert_eq!(log.take(), ["action 1 true"]);
         press(&w, "Warnings");
@@ -1703,14 +1776,15 @@ mod tests {
         let pages = [
             ("overview", 0, 0, false), ("overview-collapsed", 0, 0, true), ("performance", 7, 0, false), ("performance-disks", 7, 2, false),
             ("processes", 6, 0, false), ("process", 6, 1, false), ("services", 8, 0, false), ("logs", 9, 0, false), ("limits", 1, 0, false),
-            ("warnings", 2, 0, false), ("actions", 10, 0, false), ("disk-space", 4, 0, false), ("developer-folders", 4, 1, false),
-            ("largest-files", 4, 2, false), ("settings", 5, 0, false), ("settings-system", 5, 1, false), ("about", 5, 2, false),
+            ("warnings", 2, 0, false), ("actions-done", 10, 0, false), ("actions", 10, 1, false), ("docker", 12, 0, false), ("disk-space", 4, 0, false), ("developer-folders", 4, 1, false),
+            ("largest-files", 4, 2, false), ("duplicate-files", 4, 3, false), ("settings", 5, 0, false), ("settings-system", 5, 1, false), ("about", 5, 2, false),
         ];
         for (theme, (name, tab, part, collapsed)) in ["dark", "light"].into_iter().flat_map(|t| pages.map(|p| (t, p))) {
             w.set_dark(theme == "dark");
             w.set_tab(tab);
             w.set_settings_tab(part);
             w.set_disk_tab(part);
+            w.set_actions_tab(part);
             let live = w.global::<Live>();
             live.set_process_open(part);
             if tab == 7 {
@@ -1775,11 +1849,12 @@ mod tests {
                 fact("Load (1, 5, 15 minutes)", "2.10   1.84   1.32"), fact("Programs waiting for the processor", "3% of the time"), fact("Task switches", "8420 per second")]),
         }]));
         let volume = |name: &str, detail: &str, value: &str, percent, level, note: &str| VolumeView {
-            name: name.into(), detail: detail.into(), value: value.into(), percent, level, note: note.into(),
+            name: name.into(), detail: detail.into(), value: value.into(), percent, level, note: note.into(), action: 0, device: "".into(),
         };
         live.set_volumes(model(vec![
             volume("/", "nvme0n1p4, ext4, files: 12% of the possible number", "220 GB of 468 GB", 47.0, 0, "Full in about 74 days when it goes on like in the last weeks."),
-            volume("/media/backup", "sda1, ext4, files: 2% of the possible number", "1.7 TB of 1.8 TB", 93.0, 1, ""),
+            VolumeView { action: 1, ..volume("/media/backup", "sda1, ext4, files: 2% of the possible number", "1.7 TB of 1.8 TB", 93.0, 1, "") },
+            VolumeView { action: 2, ..volume("PHOTOS", "sdb1, exfat, not mounted", "128 GB", 0.0, 0, "") },
         ]));
         live.set_tables(model(vec![table("My processes that use the most processor time", "", ["Process", "App", "Duration", "Processor"], vec![
             cells("node server.js (48213)", "Terminal windows", "3 h 8 min", "24%"), cells("chrome (renderer) (5120)", "Google Chrome", "5 h 12 min", "11%"),
@@ -1830,7 +1905,39 @@ mod tests {
         ]));
         live.set_countdown(10);
         live.set_rest(30);
-        live.set_events(model(vec![EventView { time: "2026-12-29 14:02".into(), level: 1, kind: "Warning".into(), text: "Memory is getting full. 12.5 of 15.6 GB used".into() }]));
+        live.set_events(model(vec![EventView { time: "2026-12-29 14:02".into(), level: 1, kind: "Warning".into(), text: "Memory is getting full. 12.5 of 15.6 GB used".into(), ..Default::default() }]));
+        let done = |time: &str, level, text: &str, command: &str, can_undo| EventView {
+            time: time.into(), level, text: text.into(), command: command.into(), can_undo, ..Default::default()
+        };
+        live.set_done(model(vec![
+            done("2026-12-29 14:02", 0, "Stop postgresql.service", "systemctl --system stop -- postgresql.service", true),
+            done("2026-12-29 13:47", 0, "Move 6 files to the trash", "gio trash -- …", true),
+            done("2026-12-29 11:20", 2, "Unmount /media/backup: A program still has files open on it. Close it and try again.", "udisksctl unmount -b /dev/sda1", false),
+            done("2026-12-28 17:31", 0, "Remove the image shop:1.2", "docker image rm 5d2e8c1f7a90", false),
+        ]));
+        let copy = |group, file, name: &str, detail: &str, size: &str, chosen| crate::DuplicateRow { group, file, name: name.into(), detail: detail.into(), size: size.into(), chosen };
+        live.set_duplicates(model(vec![
+            copy(0, -1, "holiday.mp4", "3 equal files, 2.1 GB each", "4.2 GB", false),
+            copy(0, 0, "~/Videos/holiday.mp4", "Changed 2026-07-14", "", false),
+            copy(0, 1, "~/Downloads/holiday.mp4", "Changed 2026-08-02", "", true),
+            copy(0, 2, "~/Desktop/for mum/holiday.mp4", "Changed 2026-08-03", "", true),
+            copy(1, -1, "ubuntu-24.04.iso", "2 equal files, 5.8 GB each", "5.8 GB", false),
+            copy(1, 0, "~/Downloads/ubuntu-24.04.iso", "Changed 2026-05-20", "", false),
+            copy(1, 1, "~/Downloads/ubuntu-24.04 (1).iso", "Changed 2026-06-11", "", true),
+        ]));
+        live.set_duplicates_state(2);
+        live.set_duplicates_total("10 GB are used more than once.".into());
+        live.set_duplicates_chosen("3 chosen, frees about 10 GB".into());
+        w.set_has_docker(true);
+        let container = |name: &str, image: &str, state: &str, level, memory: &str, cpu: &str| crate::ContainerView {
+            id: name.into(), name: name.into(), image: image.into(), state: state.into(), level, running: !memory.is_empty(), memory: memory.into(), cpu: cpu.into(), ..Default::default()
+        };
+        live.set_containers(model(vec![
+            container("shop-web", "shop:1.4", "Running", 0, "182 MB", "2%"),
+            container("shop-database", "postgres:17", "Running", 0, "96 MB", "0%"),
+            container("mail-test", "mailpit:latest", "Has a problem", 2, "21 MB", "1%"),
+            container("old-experiment", "python:3.13", "Not running", 0, "", ""),
+        ]));
         let folder = |header, name: &str, detail: &str, size: &str, chosen, locked, open| FolderRow {
             header, kind: 0, item: 0, name: name.into(), detail: detail.into(), size: size.into(), chosen, locked, open,
         };

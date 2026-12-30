@@ -46,8 +46,10 @@ and general best practice. When the owner decides something new that lasts, add 
   Nothing about the computer is sent.
 - **Safety:** limits and automatic actions are off until switched on. Nothing is removed or ended without a confirmation or
   a countdown. No password is stored, no free text runs as administrator, passwords of processes are not shown.
-- **Disk cleanup** scans only when somebody presses "Scan", and shows the last scan with its time. It covers the whole computer: choose several, one confirmation, one password. Never Docker volumes, `/usr`
-  or `/var/lib` by hand. What runs as administrator is fixed in `src/cleaning.rs`, never taken from the settings file.
+- **Disk cleanup** scans only when somebody presses "Scan", and shows the last scan with its time. It covers the whole
+  computer: choose several, one confirmation, one password. Never Docker volumes, `/usr` or `/var/lib` by hand. What runs as administrator is fixed in `src/cleaning.rs`, never taken from the settings file.
+- **Changes:** every change on request is an `Act` (`src/act.rs`): preview with the command, result, entry under Actions, and
+  undo where a way back exists. Red only where something is lost for good. Values are checked again before they are used.
 - **Texts:** simple words and short sentences. Every text has a Vietnamese one in
   `translations/vi/LC_MESSAGES/resguard.po`; a test fails otherwise.
 - **README:** few sections, for a new user: pictures in both themes, one command to install, how to use. Everything else
@@ -75,6 +77,8 @@ Resguard runs all day. Without the window: well under 1% of one core and about 5
 | `src/sample.rs`, `vitals.rs`, `network.rs` | Measurements: taskbar values, chart values, traffic |
 | `src/alerts.rs`, `app/tips.rs` | When to warn, and the warning window |
 | `src/auto.rs`, `app/actions.rs` | Automatic actions |
+| `src/act.rs`, `app/acting.rs`, `ui/ask.slint` | All changes on request: question, result, undo |
+| `src/docker.rs`, `connections.rs`, `duplicates.rs`, `hardware.rs` | Docker, network tools, equal files, disks |
 | `src/config.rs` | All settings, `~/.config/resguard/config.toml`. New entries in lists need a step in `upgrade` |
 | `src/tray.rs`, `packaging/gnome-extension` | Taskbar item (D-Bus) and the left click |
 | `src/cleaning.rs`, `finder.rs`, `app/cleaning.rs`, `app/disk.rs` | Disk cleanup: clean up, folders, largest files |
@@ -88,7 +92,7 @@ Resguard runs all day. Without the window: well under 1% of one core and about 5
   them. GNOME loads a changed extension only at login, so the old one must be able to live with a new text. `taskbar NAME`
   in a test script takes a picture of the real taskbar.
 - A test never changes the real computer. `tools/test-session.sh` refuses what would (Docker, snap, deleting in `/tmp`, services,
-  administrator); a new kind of cleaning needs a refusal there first. Before a test presses a button that removes
+  connections, mounting, firewall, files outside the test, administrator); a new changing command needs a refusal there first. Before a test presses a button that removes
   something, it checks that its own settings were accepted (`resguard: Settings file has a mistake` in the log), because
   otherwise the real defaults are on the page.
 - `App` must not be used inside a callback that `App` itself triggers; "event skipped, the app was busy" means that.

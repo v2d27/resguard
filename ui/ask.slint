@@ -1,0 +1,40 @@
+import { Theme, Body, Hint, Strong, Action } from "theme.slint";
+import { Api, Live } from "api.slint";
+
+// The question before every change, and its result.
+export component Ask inherits Rectangle {
+    background: Theme.dark ? #000000a0 : #00000060;
+    // Nothing below may be pressed meanwhile.
+    TouchArea { }
+    Rectangle {
+        width: min(560px, parent.width - 60px); height: box.preferred-height;
+        background: Theme.bg; border-radius: 6px; border-width: 1px; border-color: Theme.edge;
+        accessible-role: groupbox;
+        accessible-label: Live.ask-title;
+        box := VerticalLayout {
+            padding: 24px; spacing: 14px;
+            Strong { text: Live.ask-title; font-size: 16px; wrap: word-wrap; }
+            if Live.ask-text != "": Body { text: Live.ask-text; wrap: word-wrap; color: Live.ask-state == 4 ? Theme.critical : Theme.text; }
+            if Live.ask-state == 2: Hint { text: @tr("Working… Ubuntu may ask for the administrator password."); }
+            if Live.ask-state <= 2: VerticalLayout {
+                spacing: 4px;
+                Hint { text: @tr("Command:"); }
+                Rectangle {
+                    background: Theme.inset; border-radius: 4px;
+                    VerticalLayout {
+                        padding: 8px;
+                        Text { text: Live.ask-command; color: Theme.text; font-family: "Ubuntu Mono"; font-size: 13px; wrap: char-wrap; }
+                    }
+                }
+            }
+            if Live.ask-state == 1 && (Live.ask-can-undo || Live.ask-loses): Hint { text: Live.ask-loses ? @tr("This cannot be undone.") : @tr("You can undo this under Actions."); }
+            HorizontalLayout {
+                alignment: end; spacing: 10px;
+                if Live.ask-state == 1: Action { text: @tr("Cancel"); clicked => { Api.ask-close(); } }
+                if Live.ask-state == 1: Action { text: @tr("Do it"); primary: !Live.ask-loses; danger: Live.ask-loses; clicked => { Api.ask-yes(); } }
+                if Live.ask-state == 3 && Live.ask-can-undo: Action { text: @tr("Undo…"); clicked => { Api.ask-undo(); } }
+                if Live.ask-state >= 2: Action { text: @tr("Close"); clicked => { Api.ask-close(); } }
+            }
+        }
+    }
+}

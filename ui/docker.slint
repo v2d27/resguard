@@ -1,0 +1,104 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Body, Hint, Strong, Title, Line, Press, Action, Tabs, Back } from "theme.slint";
+import { Api, Live, ContainerView, ImageView } from "api.slint";
+import { Facts, Paper } from "widgets.slint";
+
+component ContainerRow inherits Rectangle {
+    in property <ContainerView> c;
+    callback clicked;
+    height: 51px;
+    background: press.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: @tr("Details of {}", root.c.name);
+    accessible-action-default => { root.clicked(); }
+    Line { y: 0; }
+    HorizontalLayout {
+        spacing: 14px; padding-right: 14px;
+        VerticalLayout {
+            horizontal-stretch: 1; alignment: center; spacing: 1px;
+            Body { text: root.c.name; overflow: elide; min-width: 0px; }
+            Hint { text: root.c.image; overflow: elide; wrap: no-wrap; }
+        }
+        Body { text: root.c.state; width: 120px; color: root.c.level > 0 ? Theme.level(root.c.level) : root.c.running ? Theme.text : Theme.soft; font-weight: root.c.level > 0 ? 600 : 400; }
+        Body { text: root.c.memory; width: 90px; horizontal-alignment: right; }
+        Body { text: root.c.cpu; width: 80px; horizontal-alignment: right; }
+    }
+    press := Press { clicked => { root.clicked(); } }
+}
+
+component ImageRow inherits Rectangle {
+    in property <ImageView> i;
+    in property <bool> removable;
+    height: 51px;
+    Line { y: 0; }
+    HorizontalLayout {
+        spacing: 14px; padding-right: 14px;
+        VerticalLayout {
+            horizontal-stretch: 1; alignment: center; spacing: 1px;
+            Body { text: root.i.name; overflow: elide; min-width: 0px; }
+            Hint { text: root.i.detail; overflow: elide; wrap: no-wrap; }
+        }
+        Body { text: root.i.age; width: 130px; color: Theme.soft; overflow: elide; }
+        Body { text: root.i.size; width: 90px; horizontal-alignment: right; }
+        if root.removable: VerticalLayout {
+            width: 110px; alignment: center;
+            if root.i.free: HorizontalLayout { alignment: end; Action { text: @tr("Remove…"); quiet: true; clicked => { Api.image-remove(root.i.id); } } }
+        }
+    }
+}
+
+export component DockerPage inherits Rectangle {
+    property <int> part;
+    if !Live.container-open: VerticalLayout {
+        padding: 28px; padding-top: 22px; padding-right: 14px; spacing: 14px;
+        VerticalLayout {
+            spacing: 4px;
+            Title { text: "Docker"; }
+            Hint { text: @tr("Containers on this computer, and what they need on the disk."); font-size: 14px; }
+        }
+        Tabs { options: [@tr("Containers"), @tr("Images"), @tr("Volumes")]; current: root.part; chosen(i) => { root.part = i; Api.docker-part(i); } }
+        if Live.docker-problem != "": Body { text: Live.docker-problem; color: Theme.warn; wrap: word-wrap; }
+        if root.part == 0: HorizontalLayout {
+            spacing: 14px; padding-right: 14px; height: 22px;
+            Hint { text: @tr("Container"); horizontal-stretch: 1; vertical-alignment: center; }
+            Hint { text: @tr("State"); width: 120px; vertical-alignment: center; }
+            Hint { text: @tr("Memory"); width: 90px; horizontal-alignment: right; vertical-alignment: center; }
+            Hint { text: @tr("Processor"); width: 80px; horizontal-alignment: right; vertical-alignment: center; }
+        }
+        if root.part == 1: Hint { text: @tr("Images are the templates of containers. All unused ones together can be removed under Disk cleanup."); }
+        if root.part == 2: Hint { text: @tr("Volumes hold the data of containers, for example databases. Resguard never removes them."); }
+        if Live.docker-loading: Hint { text: @tr("Loading…"); }
+        if root.part == 0: ListView {
+            vertical-stretch: 1;
+            for c in Live.containers: ContainerRow { c: c; clicked => { Api.container-open(c.id); } }
+        }
+        if root.part > 0: ListView {
+            vertical-stretch: 1;
+            for i in Live.images: ImageRow { i: i; removable: root.part == 1; }
+        }
+    }
+    if Live.container-open: VerticalLayout {
+        padding: 28px; padding-top: 22px; spacing: 16px;
+        Back { text: @tr("All containers"); clicked => { Api.container-open(""); } }
+        VerticalLayout {
+            spacing: 4px;
+            Title { text: Live.container.name; overflow: elide; }
+            Hint { text: Live.container.image; font-size: 14px; }
+        }
+        HorizontalLayout {
+            alignment: start; spacing: 10px;
+            if !Live.container.running && !Live.container.paused: Action { text: @tr("Start"); clicked => { Api.container-do("start", Live.container.id); } }
+            if Live.container.running: Action { text: @tr("Restart"); clicked => { Api.container-do("restart", Live.container.id); } }
+            if Live.container.running: Action { text: @tr("Stop"); clicked => { Api.container-do("stop", Live.container.id); } }
+            if Live.container.running: Action { text: @tr("Pause"); clicked => { Api.container-do("pause", Live.container.id); } }
+            if Live.container.paused: Action { text: @tr("Continue"); clicked => { Api.container-do("unpause", Live.container.id); } }
+            if !Live.container.running && !Live.container.paused: Action { text: @tr("Remove…"); clicked => { Api.container-do("rm", Live.container.id); } }
+        }
+        Facts { facts: Live.container-facts; }
+        HorizontalLayout {
+            Strong { text: @tr("Log, newest first"); horizontal-stretch: 1; vertical-alignment: center; }
+            Action { text: @tr("Read again"); quiet: true; clicked => { Api.docker-again(); } }
+        }
+        Paper { vertical-stretch: 1; text: Live.container-log; }
+    }
+}

@@ -31,7 +31,6 @@ export component ServicesPage inherits Rectangle {
     property <int> state;
     property <int> owner;
     property <string> find;
-    property <string> sure;
     function filter() { Api.services-filter(root.state, root.owner, root.find); }
 
     if !Live.service-open: VerticalLayout {
@@ -63,7 +62,7 @@ export component ServicesPage inherits Rectangle {
 
     if Live.service-open: VerticalLayout {
         padding: 28px; padding-top: 22px; spacing: 16px;
-        Back { text: @tr("All services"); clicked => { root.sure = ""; Live.service-open = false; } }
+        Back { text: @tr("All services"); clicked => { Live.service-open = false; } }
         VerticalLayout {
             spacing: 4px;
             Title { text: Live.service.name; overflow: elide; }
@@ -73,23 +72,19 @@ export component ServicesPage inherits Rectangle {
         if !Live.service.protected: HorizontalLayout {
             alignment: start;
             for b in [
-                { verb: "start", text: @tr("Start"), show: !Live.service.running, ask: false },
-                { verb: "restart", text: @tr("Restart"), show: Live.service.running, ask: true },
-                { verb: "stop", text: @tr("Stop"), show: Live.service.running, ask: true },
-                { verb: "reload", text: @tr("Load settings again"), show: Live.service.running && Live.service.can-reload, ask: false },
-                { verb: "enable", text: @tr("Start with Ubuntu"), show: Live.service.can-enable && !Live.service.enabled, ask: false },
-                { verb: "disable", text: @tr("Do not start with Ubuntu"), show: Live.service.can-enable && Live.service.enabled, ask: true },
-                { verb: "reset-failed", text: @tr("Clear the failure"), show: Live.service.level == 2, ask: false },
+                { verb: "start", text: @tr("Start"), show: !Live.service.running },
+                { verb: "restart", text: @tr("Restart"), show: Live.service.running },
+                { verb: "stop", text: @tr("Stop"), show: Live.service.running },
+                { verb: "reload", text: @tr("Load settings again"), show: Live.service.running && Live.service.can-reload },
+                { verb: "enable", text: @tr("Start with Ubuntu"), show: Live.service.can-enable && !Live.service.enabled },
+                { verb: "disable", text: @tr("Do not start with Ubuntu"), show: Live.service.can-enable && Live.service.enabled },
+                { verb: "reset-failed", text: @tr("Clear the failure"), show: Live.service.level == 2 },
             ]: Rectangle {
                 // The gap belongs to the button, so hidden ones leave none.
                 visible: b.show; width: b.show ? a.width + 10px : 0px; height: 32px;
                 a := Action {
-                    x: 0; width: max(64px, self.preferred-width); enabled: !Live.service-busy && b.show; danger: root.sure == b.verb;
-                    text: root.sure == b.verb ? @tr("Really: {}?", b.text) : b.text;
-                    clicked => {
-                        if (b.ask && root.sure != b.verb) { root.sure = b.verb; }
-                        else { root.sure = ""; Api.service-do(b.verb); }
-                    }
+                    x: 0; width: max(64px, self.preferred-width); enabled: b.show; text: b.text;
+                    clicked => { Api.service-do(b.verb); }
                 }
             }
         }

@@ -1,5 +1,5 @@
 import { ComboBox, LineEdit } from "std-widgets.slint";
-import { Theme, Body, Hint, Strong, Line, Section, Action, Toggle } from "theme.slint";
+import { Theme, Body, Hint, Strong, Line, Section, Action, Toggle, Tabs } from "theme.slint";
 import { Api, Live } from "api.slint";
 import { Page, SlideRow, SwitchRow, NumberRow } from "widgets.slint";
 
@@ -37,10 +37,33 @@ export component EventsList inherits Section {
     }
 }
 
-export component ActionsPage inherits Page {
+// What was changed on this computer through Resguard, with the way back.
+component DoneList inherits Section {
+    if Live.done.length == 0: Hint { text: @tr("Nothing was changed yet."); }
+    for e in Live.done: VerticalLayout {
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 14px;
+            Hint { text: e.time; width: 120px; wrap: no-wrap; vertical-alignment: center; }
+            VerticalLayout {
+                horizontal-stretch: 1; alignment: center; spacing: 1px;
+                Body { text: e.text; wrap: word-wrap; }
+                if e.command != "": Hint { text: e.command; overflow: elide; wrap: no-wrap; min-width: 0px; }
+            }
+            Hint { text: e.level > 0 ? @tr("Did not work") : @tr("Done"); width: 100px; color: e.level > 0 ? Theme.level(e.level) : Theme.soft; vertical-alignment: center; }
+            VerticalLayout {
+                width: 90px; alignment: center;
+                if e.can-undo: HorizontalLayout { alignment: end; Action { text: @tr("Undo…"); quiet: true; clicked => { Api.event-undo(e.number); } } }
+            }
+        }
+        Line { }
+    }
+}
+
+component AutomaticPart inherits VerticalLayout {
     property <int> remove: -1;
-    heading: @tr("Automatic actions");
-    intro: @tr("Resguard can end or pause a process by itself when usage stays too high. Unsaved work in it is lost. Everything is off until you switch it on.");
+    spacing: 24px;
+    Hint { text: @tr("Resguard can end or pause a process by itself when usage stays too high. Unsaved work in it is lost. Everything is off until you switch it on."); font-size: 14px; }
     for r[i] in Live.rules: Section {
         Line { }
         SwitchRow { label: r.title; help: r.now; checked: r.enabled; toggled(v) => { Api.action-enable(i, v); } }
@@ -87,5 +110,13 @@ export component ActionsPage inherits Page {
         NumberRow { label: @tr("Countdown"); help: @tr("Time to press \"Keep it running\". 0 acts at once."); unit: @tr("seconds"); minimum: 0; maximum: 300; value: Live.countdown; edited(v) => { Api.option("countdown", v); } }
         NumberRow { label: @tr("Rest between two actions"); help: @tr("So that the first one can take effect."); unit: @tr("seconds"); minimum: 5; maximum: 3600; value: Live.rest; edited(v) => { Api.option("rest", v); } }
     }
-    Hint { text: @tr("What was done is listed under Warnings > History."); }
+}
+
+export component ActionsPage inherits Page {
+    in-out property <int> part;
+    heading: @tr("Actions");
+    intro: @tr("Everything that was changed through Resguard, and what it may do by itself.");
+    Tabs { options: [@tr("Done"), @tr("Automatic")]; current: root.part; chosen(i) => { root.part = i; } }
+    if root.part == 0: DoneList { }
+    if root.part == 1: AutomaticPart { }
 }
